@@ -928,7 +928,11 @@
   .car-form{display:grid;grid-template-columns:2fr 2fr auto;gap:9px;}
   @media(max-width:900px){.car-form{grid-template-columns:1fr;}}
   @media(max-width:900px){.tr-stats{grid-template-columns:repeat(2,minmax(0,1fr));}.tr-form{grid-template-columns:1fr;}}
+  /* Режим «скрыть номера и ники» — для записи экрана/демонстрации: всё с классом .pii
+     размывается. Включается галочкой 🙈 в панели таблицы, помнится в браузере. */
+  html.pii-hide .pii{filter:blur(6px);user-select:none}
 </style>
+<script>try{if(localStorage.getItem("axiom_pii_hide")==="1")document.documentElement.classList.add("pii-hide");}catch(e){}</script>
 </head>
 <body>
 <div class="atmo glow" aria-hidden="true"></div><div class="atmo grid" aria-hidden="true"></div><div class="atmo grain" aria-hidden="true"></div>
@@ -1032,7 +1036,7 @@ function statusBadge(s){return `<span class="badge b-${s}">${STATUS_RU[s]||s}</s
 // аккаунт выбирают под задачу, — чтобы его не поставили в холодную рассылку.
 const SB_TIP="Спамблок @SpamBot: писать первым незнакомым и звать в группы нельзя. Отвечать, писать в чатах и комментировать в каналах — можно.";
 function sbBadge(a){return a&&a.spam_status==="limited"?` <span class="badge b-stop" title="${SB_TIP}">🚫 СПАМБЛОК</span>`:"";}
-function chCell(c){if(c.username)return `<span class="tg">@${esc(c.username)}</span>`;if(c.phone)return `<span class="sub mono">${esc(c.phone)}</span>`;return '<span class="no">—</span>';}
+function chCell(c){if(c.username)return `<span class="tg pii">@${esc(c.username)}</span>`;if(c.phone)return `<span class="sub mono pii">${esc(c.phone)}</span>`;return '<span class="no">—</span>';}
 
 // Быстрый просмотр из кампании: оператору важен контекст, а не переход в отдельный
 // раздел. Окно намеренно read-only — отвечать и менять сделку по-прежнему можно в
@@ -1229,6 +1233,7 @@ function smartTable(mount,cfg){
       <label class="hint" style="display:inline-flex;align-items:center;gap:4px">на странице
         <select id="st-ps">${[10,20,50,100].map(n=>`<option value="${n}" ${n===st.pageSize?"selected":""}>${n}</option>`).join("")}</select></label>
       <span class="hint" id="st-cnt"></span>
+      ${cfg.pii?`<label class="hint" title="Размыть телефоны и ники TG — для записи экрана и демонстрации. Действует во всех таблицах, запоминается." style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" class="st-pii" ${document.documentElement.classList.contains("pii-hide")?"checked":""}>🙈 скрыть номера и ники</label>`:""}
       <button id="st-csv" title="CSV текущей таблицы" style="font-size:11px">CSV</button>
     </div>
     <div id="st-pick" class="card" style="display:none;margin-bottom:10px"></div>
@@ -1236,6 +1241,11 @@ function smartTable(mount,cfg){
     <div id="st-tbl" class="tbl-wrap"></div>
     <div id="st-pager" style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap"></div>`;
   mount.appendChild(wrap);
+  const piiBox=wrap.querySelector(".st-pii");
+  if(piiBox)piiBox.onchange=()=>{
+    document.documentElement.classList.toggle("pii-hide",piiBox.checked);
+    try{localStorage.setItem("axiom_pii_hide",piiBox.checked?"1":"0");}catch(e){}
+  };
   // Панель появляется только когда что-то выделено — пустая строка над таблицей
   // в остальное время никому не нужна.
   const drawSelBar=()=>{
@@ -2298,7 +2308,14 @@ async function viewAgents(v){
   const accPreset=localStorage.getItem("acc_preset")||"all";
   const accTest=(ACC_PRESETS[accPreset]||ACC_PRESETS.all).test;
   const aShown=a.filter(accTest);
-  v.innerHTML=`<p class="sub" style="margin-top:0">Твои рабочие аккаунты (пул отправителей) — «кто есть кто». С каждого бот пишет в рамках дневного лимита.</p>
+  // Вся верхняя панель (здоровье, запаски, добавление, массовые действия) сворачивается
+  // одной кнопкой, чтобы таблица была сразу под рукой. Состояние помнится в браузере.
+  let accTopHidden=false;try{accTopHidden=localStorage.getItem("acc_top_hidden")==="1";}catch(e){}
+  v.innerHTML=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <p class="sub" style="margin:0;flex:1">Твои рабочие аккаунты (пул отправителей) — «кто есть кто». С каждого бот пишет в рамках дневного лимита.</p>
+      <button id="acc-top-toggle" title="Свернуть/развернуть панели над таблицей">${accTopHidden?"⌄ Развернуть панель":"⌃ Свернуть панель"}</button>
+    </div>
+    <div id="acc-top" style="${accTopHidden?"display:none":""}">
     <div id="acc-health" style="margin-bottom:12px"></div>
     <div id="acc-identity" style="margin-bottom:12px"></div>
     <div id="acc-twofa" style="margin-bottom:12px"></div>
@@ -2461,12 +2478,19 @@ async function viewAgents(v){
         <button id="ab-archive" title="Убрать выбранные в архив — скроются из списка (пресет «Архив» их покажет). Данные не удаляются.">В архив</button>
         <button id="ab-unarchive" title="Вернуть выбранные из архива обратно в работу">Из архива</button>
       </div></div>
+    </div>
     <div class="ttoolbar" style="margin:0 0 10px;gap:6px;flex-wrap:wrap">
       <b style="font-size:13px;margin-right:4px">Показать:</b>
       ${Object.entries(ACC_PRESETS).map(([k,p])=>`<button class="acc-preset${k===accPreset?' primary':''}" data-preset="${k}">${p.label} <span style="opacity:.6">${a.filter(p.test).length}</span></button>`).join("")}
     </div>
     <div id="acc-tbl"></div>`;
   v.querySelectorAll(".acc-preset").forEach(b=>b.onclick=()=>{localStorage.setItem("acc_preset",b.dataset.preset);route();});
+  $("#acc-top-toggle").onclick=()=>{
+    const top=$("#acc-top"),hide=top.style.display!=="none";
+    top.style.display=hide?"none":"";
+    $("#acc-top-toggle").textContent=hide?"⌄ Развернуть панель":"⌃ Свернуть панель";
+    try{localStorage.setItem("acc_top_hidden",hide?"1":"0");}catch(e){}
+  };
   // Панели сворачиваются кликом по заголовку. По умолчанию свёрнуто всё, кроме
   // «Здоровья парка» и «Массово»: остальное — разовые операции (завести партию,
   // раздать пароли, настроить прогрев), из-за которых таблица уезжала за экран.
@@ -2701,7 +2725,7 @@ async function viewAgents(v){
   };
   smartTable($("#acc-tbl"),{
     tableKey:"agents",
-    numbered:true,
+    numbered:true,pii:true,
     rows:aShown,searchKeys:["label","phone","username","role"],
     onDraw:rows=>{accFiltered=rows;},
     // Зелёная подсветка «рабочих» — с кем можно работать прямо сейчас: подключён,
@@ -2713,7 +2737,7 @@ async function viewAgents(v){
     columns:[
       {key:"sel",label:"",render:r=>`<input type="checkbox" class="acc-sel" data-id="${r.id}" ${selAcc.has(r.id)?"checked":""}>`},
       {key:"label",label:"Ярлык",cls:"name",render:r=>`<span style="display:inline-flex;align-items:center;gap:8px">${r.avatar?`<img src="/api/account/${r.id}/avatar?t=${Date.now()}" style="width:26px;height:26px;border-radius:50%;object-fit:cover">`:`<span style="width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:#7A530A;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700">${esc((r.label||r.phone||"?").slice(0,1).toUpperCase())}</span>`}${esc(r.label)||'<span class="no">—</span>'}${sbBadge(r)}<span style="display:inline-flex;gap:3px;flex:none">${accChIcons(r)}</span>${r.tg_connected?` <button class="acc-eye" data-id="${r.id}" data-label="${esc(r.label||r.username||('#'+r.id))}" title="Заглянуть внутрь: профиль + переписки, без входа в Telegram">👁</button>`:''}</span>`},
-      {key:"phone",label:"Телефон",cls:"mono",render:r=>`${esc(r.phone)||'<span class="no">—</span>'}`},
+      {key:"phone",label:"Телефон",cls:"mono",render:r=>r.phone?`<span class="pii">${esc(r.phone)}</span>`:'<span class="no">—</span>'},
       // Назначение: родной / служебный / боевой. Пустое acc_role сервер выводит сам
       // (по protected и флагам уведомителя), такие помечаем «авто» — видно, что
       // назначение угадано, а не проставлено руками.
@@ -2721,7 +2745,7 @@ async function viewAgents(v){
         const v=r.acc_role||"combat", cls=v==="own"?"b-active":v==="service"?"b-nurture":"b-won";
         return `<span class="badge ${cls}" title="${esc(ACC_ROLE_RU[v]||v)}${r.acc_role_auto?" · определено автоматически, можно уточнить кнопкой «Назначение»":""}">${ACC_ROLE_SHORT[v]||v}${r.acc_role_auto?'<span style="opacity:.6"> авто</span>':''}</span>`;}},
       {key:"country_label",label:"Страна",cls:"sub",render:r=>r.country_label?esc(r.country_label):'<span class="no" title="страна не определена по коду номера">—</span>'},
-      {key:"username",label:"Ник TG",render:r=>r.username?`<span class="tg">@${esc(r.username)}</span>`:'<span class="no">—</span>'},
+      {key:"username",label:"Ник TG",render:r=>r.username?`<span class="tg pii">@${esc(r.username)}</span>`:'<span class="no">—</span>'},
       {key:"conn",label:"Подключение",render:r=>{
         const tg=r.tg_connected?'<span class="badge b-active">TG ✓</span>':'<span class="badge b-nurture">TG —</span>';
         // WA ✓ — привязан и процесс на связи; жёлтый — привязан, но сокет не открыт
@@ -6114,7 +6138,7 @@ async function viewCompanies(v){
     fileEl:$("#imp-file"),tagEl:$("#imp-tag"),srcEl:$("#imp-source"),
     msgEl:$("#imp-msg"),mapEl:$("#co-map"),target:"companies",onDone:route});
   smartTable($("#co-body"),{
-    tableKey:"companies",
+    tableKey:"companies",pii:true,
     selectable:true,numbered:true,selWord:"компаний",onDelete:bulkDelete("/api/companies/bulk-delete"),
     rows:COMPANIES,searchKeys:["name","city","phone","inn","company_type"],
     groupOptions:[{key:"city",label:"город"},{key:"company_type",label:"тип"},{key:"source",label:"источник"}],
@@ -6123,7 +6147,7 @@ async function viewCompanies(v){
       {key:"name",label:"Компания",cls:"name",render:r=>esc(r.name)||"—"},
       {key:"company_type",label:"Тип",cls:"sub",render:r=>esc(r.company_type)||"—"},
       {key:"city",label:"Город",cls:"sub",render:r=>esc(r.city)||"—"},
-      {key:"phone",label:"Телефон",cls:"mono",render:r=>esc(r.phone)||"—"},
+      {key:"phone",label:"Телефон",cls:"mono",render:r=>r.phone?`<span class="pii">${esc(r.phone)}</span>`:"—"},
       {key:"source",label:"Источник",cls:"sub",render:r=>esc(r.source)||"—"},
       {key:"contacts_count",label:"Контакты",cls:"mono",render:r=>r.contacts_count||0},
       {key:"revenue",label:"Выручка",cls:"mono",render:r=>r.revenue?Number(r.revenue).toLocaleString("ru-RU")+"т":""},
@@ -6326,7 +6350,7 @@ async function viewContacts(v){
     b.disabled=false;b.textContent="🗂 Сегментировать базу";
   };
   smartTable($("#ct-body"),{
-    tableKey:"contacts",
+    tableKey:"contacts",pii:true,
     selectable:true,numbered:true,selWord:"контактов",softDelete:true,onDelete:bulkDelete("/api/contacts/bulk-delete"),
     rows:STATE.contacts,searchKeys:["name","person_name","username","phone","city","agency","company_name","status"],
     groupOptions:[{key:"company_name",label:"компания"},{key:"city",label:"город"},{key:"agency",label:"агентство"},{key:"status",label:"статус"},{key:"source",label:"источник"}],
@@ -6336,7 +6360,7 @@ async function viewContacts(v){
       {key:"person_name",label:"Контакт",cls:"name",render:r=>esc(r.person_name||r.name)||'<span class="no">без имени</span>'},
       {key:"company_name",label:"Компания",cls:"sub",render:r=>esc(r.company_name)||"—"},
       {key:"username",label:"Канал",render:chCell},
-      {key:"phone",label:"Телефон",cls:"mono",render:r=>esc(r.phone)||"—"},
+      {key:"phone",label:"Телефон",cls:"mono",render:r=>r.phone?`<span class="pii">${esc(r.phone)}</span>`:"—"},
       {key:"source",label:"Источник",cls:"sub",render:r=>esc(r.source)||"—"},
       {key:"tags",label:"Теги",render:tagsCell},
       {key:"status",label:"Статус",render:r=>statusBadge(r.status)},

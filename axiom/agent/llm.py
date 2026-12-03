@@ -150,7 +150,13 @@ def call(fn):
     last: Exception | None = None
     for i, key in enumerate(ks):
         try:
-            return fn(anthropic.Anthropic(api_key=key))
+            res = fn(anthropic.Anthropic(api_key=key))
+            # Журнал расходов (agent/llm_usage.py): у ответа messages.create/parse есть
+            # usage и model; у батчей и прочего — нет, их пропускаем.
+            if getattr(res, "usage", None) is not None and getattr(res, "model", None):
+                from agent import llm_usage
+                llm_usage.record("anthropic", res.model, res.usage)
+            return res
         except Exception as e:  # noqa: BLE001
             last = e
             if _should_rotate(e) and i < len(ks) - 1:
@@ -247,7 +253,10 @@ def _compat_post(prov: str, body: dict, timeout: float | None = None) -> dict:
             time.sleep(_RETRY_PAUSE * (attempt + 1))   # линейный бэкофф: 3с, 6с
             continue
         if r.status_code < 400:
-            return r.json()
+            data = r.json()
+            from agent import llm_usage           # журнал расходов, см. agent/llm_usage.py
+            llm_usage.record(prov, body.get("model", ""), data.get("usage"))
+            return data
         if r.status_code in (429, 500, 502, 503, 504) and attempt < _RETRIES - 1:
             time.sleep(_RETRY_PAUSE * (attempt + 1))
             continue

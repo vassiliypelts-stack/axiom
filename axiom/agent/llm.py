@@ -284,6 +284,19 @@ def _compat_content(data: dict) -> str:
 
 # ---- Единый фасад: text() и structured() -------------------------------- #
 
+def _haiku_no_thinking(model: str, kw: dict) -> None:
+    """Haiku 5.5+ размышляет ПО УМОЛЧАНИЮ, если thinking не передать (Haiku 4.5 — нет).
+
+    Размышления идут в счёт max_tokens: у нас лимиты короткие (реплика агента — 1000,
+    пересказ диалога — 300), и рассуждение съедало бы весь лимит — ответ пустой или
+    обрезан, схема не собирается, агент молчит. Плюс это лишние выходные токены.
+    Короткие задачи Аксиома в них не нуждаются, поэтому выключаем явно, если
+    вызывающий сам ничего не задал. «disabled» у Haiku 5.5 разрешён при effort high
+    и ниже (по умолчанию medium). 03.12.2026: кампании переведены с Haiku 4.5 на 5.5."""
+    if "haiku" in model and "haiku-4" not in model and "haiku-3" not in model:
+        kw.setdefault("thinking", {"type": "disabled"})
+
+
 def text(spec: str, system: "str | list[dict] | None", messages: list[dict], max_tokens: int = 500,
          timeout: float | None = None, **kw) -> str:
     """Обычный текстовый ответ, любой провайдер. Возвращает строку.
@@ -293,6 +306,7 @@ def text(spec: str, system: "str | list[dict] | None", messages: list[dict], max
     if prov == "anthropic":
         if timeout is not None:
             kw["timeout"] = timeout
+        _haiku_no_thinking(model, kw)
         resp = call(lambda c: c.messages.create(
             model=model, max_tokens=max_tokens,
             **({"system": system} if system else {}), messages=messages, **kw))
@@ -314,6 +328,7 @@ def structured(spec: str, system: "str | list[dict] | None", messages: list[dict
     if prov == "anthropic":
         if timeout is not None:
             kw["timeout"] = timeout
+        _haiku_no_thinking(model, kw)
         resp = call(lambda c: c.messages.parse(
             model=model, max_tokens=max_tokens,
             **({"system": system} if system else {}), messages=messages,

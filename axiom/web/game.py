@@ -376,6 +376,11 @@ def board(conn, day: str | None = None) -> dict:
         "reflection": refl.get(day), "prev_reflection": dict(prev) if prev else None,
         "pipelines": [dict(r) for r in conn.execute("SELECT id, name FROM pipelines ORDER BY id")],
         "tasks": _tasks(conn, day, today),
+        # журнал итогов дня: свежие сверху, пустые записи не показываем
+        "reflection_log": [dict(r) for r in conn.execute(
+            "SELECT day, money_in, income, better, tomorrow FROM game_reflection "
+            "WHERE money_in>0 OR COALESCE(income,'')<>'' OR COALESCE(better,'')<>'' "
+            "OR COALESCE(tomorrow,'')<>'' ORDER BY day DESC LIMIT 60")],
     }
 
 

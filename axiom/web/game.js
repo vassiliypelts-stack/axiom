@@ -3,19 +3,35 @@
    пункт меню (первым в «Главной») и view, затем перерисовывает меню/открывает #game. */
 (function () {
   const STYLE = `
-  .gm{display:flex;flex-direction:column;gap:14px;max-width:1200px}
+  .gm{display:flex;flex-direction:column;gap:14px;max-width:1640px;
+    --c-day:#3b82f6;--c-money:#10b981;--c-deal:#8b5cf6;--c-disc:#f59e0b;
+    --c-delivery:#f59e0b;--c-leadgen:#3b82f6;--c-sales:#10b981}
   .gm-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-  .gm-tile{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+  .gm-tile{--c:var(--accent);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 9%,var(--panel)),var(--panel) 70%);border:1px solid var(--border);border-top:3px solid var(--c);border-radius:12px;padding:14px 16px}
+  .gm-tile .v{color:color-mix(in srgb,var(--c) 70%,var(--text))}
+  .gm-tile .gm-bar>i{background:var(--c)}
+  .gm-tile.c-day{--c:var(--c-day)}.gm-tile.c-money{--c:var(--c-money)}.gm-tile.c-deal{--c:var(--c-deal)}.gm-tile.c-disc{--c:var(--c-disc)}
   .gm-tile .v{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
   .gm-tile .k{color:var(--muted);font-size:12px;margin-top:4px}
   .gm-bar{height:8px;border-radius:6px;background:var(--panel2);overflow:hidden;margin-top:10px;position:relative}
   .gm-bar>i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:6px}
   .gm-bar>b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);opacity:.5}
-  .gm-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
-  .gm-card h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
+  .gm-card{--c:var(--accent);background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .gm-card h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+  .gm-card h3::before{content:'';width:4px;height:16px;border-radius:2px;background:var(--c);flex:none}
+  .gm-card h3::after{content:'';width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:-3px 2px 0 4px;transition:transform .15s;flex:none;order:99}
+  .gm-card.collapsed h3{margin-bottom:0}
+  .gm-card.collapsed h3::after{transform:rotate(-45deg);margin-top:0}
+  .gm-card.collapsed>:not(h3){display:none!important}
+  .gm-card[data-card=tasks]{--c:var(--c-day);border-color:color-mix(in srgb,var(--c-day) 35%,var(--border))}
+  .gm-card[data-card=day]{--c:var(--c-day)}.gm-card[data-card=month]{--c:var(--c-money)}
+  .gm-card[data-card=funnel]{--c:var(--c-deal)}.gm-card[data-card=cal]{--c:var(--c-disc)}.gm-card[data-card=refl]{--c:var(--c-deal)}
   .gm-card h3 .sp{flex:1}
-  .gm-cols{display:grid;grid-template-columns:3fr 2fr;gap:14px}
-  @media (max-width:900px){.gm-cols{grid-template-columns:1fr}}
+  .gm-cols{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.9fr) minmax(260px,1fr);grid-template-areas:"l c r";gap:14px;align-items:start}
+  .gm-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .gm-col.c{grid-area:c}.gm-col.l{grid-area:l}.gm-col.r{grid-area:r}
+  @media (max-width:1250px){.gm-cols{grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);grid-template-areas:"c l" "c r"}}
+  @media (max-width:900px){.gm-cols{grid-template-columns:1fr;grid-template-areas:"c" "l" "r"}}
   .gm-blk{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:700;margin:12px 0 4px}
   .gm-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}
   .gm-row:last-child{border-bottom:0}
@@ -29,7 +45,7 @@
   .gm-cnt{font-variant-numeric:tabular-nums;font-weight:700;min-width:44px;text-align:center}
   .gm-btn{width:30px;height:30px;border-radius:8px;font-size:16px;padding:0}
   .gm-crm{font-size:10px;padding:1px 6px;border-radius:10px;background:var(--accent-soft);color:var(--accent-ink)}
-  .gm-banner{border-left:3px solid var(--accent);background:var(--panel2);padding:10px 14px;border-radius:8px}
+  .gm-banner{border-left:3px solid var(--c-disc);background:color-mix(in srgb,var(--c-disc) 8%,var(--panel));padding:10px 14px;border-radius:8px}
   .gm-banner b{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:2px}
   .gm-f label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
   .gm-f textarea,.gm-f input{width:100%;box-sizing:border-box}
@@ -57,7 +73,9 @@
   .gm-tbl td{padding:8px;border-bottom:1px solid var(--border);vertical-align:middle}
   .gm-tbl .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   .gm-tbl tr.done td.gm-act,.gm-tbl tr.done td:first-child{color:var(--green)}
-  .gm-tbl tr.gm-grp td{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;padding-top:14px;background:transparent}
+  .gm-tbl tr.gm-grp td{font-size:11px;font-weight:700;color:var(--gc,var(--muted));text-transform:uppercase;letter-spacing:.8px;padding-top:14px;background:transparent}
+  .gm-tbl tr.gm-grp td::before{content:'';display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--gc,var(--muted));margin-right:7px;vertical-align:0}
+  .gm-tbl tr.g-delivery td{--gc:var(--c-delivery)}.gm-tbl tr.g-leadgen td{--gc:var(--c-leadgen)}.gm-tbl tr.g-sales td{--gc:var(--c-sales)}
   .gm-ctl{white-space:nowrap;text-align:right;width:72px}
   .gm-ctl .gm-btn{width:28px;height:28px;margin-left:4px}
   .gm-bar.thin{height:5px;margin:0}
@@ -99,6 +117,35 @@
   .gm-task select{width:150px;font-size:12px;padding:3px 6px}
   .gm-task .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:14px;padding:0 4px}
   .gm-tag{font-size:10px;padding:1px 6px;border-radius:8px;background:var(--panel2);color:var(--muted);margin-left:6px;white-space:nowrap}
+  .gm-task .n{width:22px;flex:none;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+  .gm-task .ak{width:112px;flex:none;font-size:11.5px;font-weight:600;padding:3px 8px;border-radius:6px;text-align:center;box-sizing:border-box;
+    --k:var(--muted);color:color-mix(in srgb,var(--k) 80%,var(--text));background:color-mix(in srgb,var(--k) 13%,transparent)}
+  .gm-task .ak.b-delivery{--k:var(--c-delivery)}.gm-task .ak.b-leadgen{--k:var(--c-leadgen)}.gm-task .ak.b-sales{--k:var(--c-sales)}
+  .gm-task input[type=checkbox]{accent-color:var(--c-money)}
+  .gm-task.done .ak{opacity:.6}
+  .gm-task .pt{font-size:11px;color:var(--muted);white-space:nowrap;min-width:44px;text-align:right}
+  .gm-task.slot .mi{flex:1;position:relative;min-width:0}
+  .gm-task.slot .mi input{width:100%;box-sizing:border-box;border-style:dashed}
+  .gm-task.slot .gm-ac{left:0}
+  .gm-task.slot .box{width:18px;height:18px;flex:none;border:1.5px dashed var(--border);border-radius:4px}
+  .gm-sub{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:700;margin:12px 0 2px;display:flex;gap:8px}
+  .gm-sub span{flex:1}
+  .gm-tadd .gm-ac{left:198px}
+  .gm-log{margin-top:14px;border-top:1px solid var(--border);padding-top:10px}
+  .gm-loghd{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
+  .gm-loghd span{flex:1}
+  .gm-loghd::after{content:'';width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin-top:-3px;transition:transform .15s}
+  .gm-log.closed .gm-loghd::after{transform:rotate(-45deg);margin-top:0}
+  .gm-log.closed .gm-logls{display:none}
+  .gm-logls{display:flex;flex-direction:column;gap:8px;margin-top:8px;max-height:560px;overflow-y:auto;padding-right:2px}
+  .gm-le{border:1px solid var(--border);border-left:3px solid var(--c-deal);border-radius:8px;padding:8px 10px;font-size:13px;background:color-mix(in srgb,var(--c-deal) 4%,var(--panel))}
+  .gm-le.cur{border-left-color:var(--c-day)}
+  .gm-le .hd{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+  .gm-le .hd a{font-weight:700;cursor:pointer;color:var(--text);flex:1}
+  .gm-le .money{font-weight:700;color:var(--c-money);font-variant-numeric:tabular-nums}
+  .gm-le .ln{display:flex;gap:6px;line-height:1.4;margin-top:2px}
+  .gm-le .ln b{flex:none;width:58px;font-size:11px;color:var(--muted);font-weight:600;padding-top:1px}
+  .gm-le .ok{font-size:10px;padding:1px 6px;border-radius:8px;background:color-mix(in srgb,var(--c-money) 15%,transparent);color:var(--c-money);font-weight:700}
   @media (max-width:700px){.gm-tadd{flex-wrap:wrap}.gm-tadd select{width:100%}.gm-ac{left:0}}
   `;
   const esc2 = s => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -134,7 +181,7 @@
 
     const byBlock = {};
     b.actions.forEach(a => (byBlock[a.block] = byBlock[a.block] || []).push(a));
-    const rows = Object.keys(BLOCKS).filter(k => byBlock[k]).map(k => `<tr class="gm-grp"><td colspan="6">${BLOCKS[k]}</td></tr>` +
+    const rows = Object.keys(BLOCKS).filter(k => byBlock[k]).map(k => `<tr class="gm-grp g-${k}"><td colspan="6">${BLOCKS[k]}</td></tr>` +
       byBlock[k].map(a => {
         const tgt = a.daily_target || 0, n = a.total;
         const w = tgt ? Math.min(100, Math.round(n / tgt * 100)) : (n ? 100 : 0);
@@ -167,9 +214,15 @@
     const status = b.closed ? '<span class="gm-st ok">День закрыт</span>'
       : (b.delivery_ok ? `<span class="gm-st">Внедрение сделано · осталось ${fmtPts(Math.max(0, b.norm - b.points))} баллов</span>` : '<span class="gm-st warn">Сначала внедрение</span>');
     const r = b.reflection || {};
+    const calBy = Object.fromEntries((b.calendar || []).map(c => [c.day, c]));
+    const logLine = (k, t) => t ? `<div class="ln"><b>${k}</b><div>${esc2(t)}</div></div>` : '';
+    const logHtml = (b.reflection_log || []).map(e => { const c = calBy[e.day];
+      return `<div class="gm-le ${e.day === b.day ? 'cur' : ''}"><div class="hd"><a data-goday="${e.day}">${dayLabel(e.day)}</a>
+        ${c && c.closed ? '<span class="ok">день закрыт</span>' : ''}${c ? `<span class="gm-hint">${fmtPts(c.points)} б.</span>` : ''}
+        ${e.money_in ? `<span class="money">${rub(e.money_in)}</span>` : ''}</div>
+        ${logLine('Сделал', e.income)}${logLine('Лучше', e.better)}${logLine('Завтра', e.tomorrow)}</div>`; }).join('');
     const actOpts = sel => '<option value="">— без баллов —</option>' + b.actions.map(a => `<option value="${a.key}" ${a.key === sel ? 'selected' : ''}>${esc2(a.title)}</option>`).join('');
     const tasks = b.tasks || [];
-    const tasksLeft = tasks.filter(t => !t.done).length;
     const taskText = t => {
       let h = esc2(t.text);
       if (t.name) {
@@ -178,47 +231,72 @@
       }
       return h;
     };
-    const tasksHtml = tasks.map(t => `<div class="gm-task ${t.done ? 'done' : ''}">
-        <input type="checkbox" data-tdone="${t.id}" ${t.done ? 'checked' : ''} title="сделано">
+    const taskRow = (t, n, a) => `<div class="gm-task ${t.done ? 'done' : ''}">
+        ${n ? `<span class="n">${n}.</span>` : ''}<input type="checkbox" data-tdone="${t.id}" ${t.done ? 'checked' : ''} title="сделано">
+        ${a ? `<span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
         <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}</div>
-        <select data-tkeyset="${t.id}" title="какое действие засчитать">${actOpts(t.key)}</select>
-        <button class="del" data-tdel="${t.id}" title="удалить">✕</button></div>`).join('');
+        ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : `<select data-tkeyset="${t.id}" title="какое действие засчитать">${actOpts(t.key)}</select>`}
+        <button class="del" data-tdel="${t.id}" title="удалить">✕</button></div>`;
+    // Обязательные: на каждое действие нормы — столько строк, сколько норма дня.
+    // Действие, засчитанное без задачи (из CRM или кнопкой «+»), закрывает пустую строку.
+    let num = 0, reqHtml = '', reqPts = 0, reqLeft = 0;
+    const used = new Set();
+    b.actions.filter(a => a.daily_target > 0).forEach(a => {
+      const mine = tasks.filter(t => t.key === a.key);
+      mine.forEach(t => used.add(t.id));
+      const doneMine = mine.filter(t => t.done).length;
+      const outside = Math.max(0, a.total - doneMine);
+      const slots = Math.max(0, a.daily_target - mine.length - outside);
+      reqPts += a.daily_target * a.points;
+      reqLeft += Math.max(0, a.daily_target - doneMine - outside);
+      reqHtml += mine.map(t => taskRow(t, ++num, a)).join('');
+      for (let i = 0; i < slots; i++) reqHtml += `<div class="gm-task slot"><span class="n">${++num}.</span><span class="box"></span>
+        <span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>
+        <div class="mi"><input data-slot="${a.key}" placeholder="${esc2(HINT[a.key] || 'Что и с кем — @фамилия')}" autocomplete="off"><div class="gm-ac" hidden></div></div>
+        <span class="pt">+${fmtPts(a.points)}</span></div>`;
+      if (outside && a.total >= a.daily_target && !mine.length) reqHtml += `<div class="gm-task done"><span class="n"></span><span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span><div class="tx">засчитано: ${a.total} (CRM / вручную)</div></div>`;
+    });
+    const extra = tasks.filter(t => !used.has(t.id));
+    const extraHtml = extra.map(t => taskRow(t, 0, null)).join('');
     v.innerHTML = `<div class="gm">
       <div class="gm-nav"><button data-nav="-1">‹</button><b style="min-width:170px;text-align:center">${dayLabel(b.day)}</b><button data-nav="1" ${isToday ? 'disabled' : ''}>›</button>
         ${isToday ? '' : '<button data-nav="0">Сегодня</button>'}<span style="flex:1"></span>${status}</div>
 
       <div class="gm-top">
-        <div class="gm-tile"><div class="k">Выполнение дня</div><div class="v">${pct}%</div><div class="s">${fmtPts(b.points)} из ${fmtPts(b.norm)} баллов</div>
+        <div class="gm-tile c-day"><div class="k">Выполнение дня</div><div class="v">${pct}%</div><div class="s">${fmtPts(b.points)} из ${fmtPts(b.norm)} баллов</div>
           <div class="gm-bar"><i style="width:${pct}%;${b.closed ? 'background:var(--green)' : ''}"></i></div></div>
-        <div class="gm-tile"><div class="k">Деньги месяца</div><div class="v">${rub(m.in)}</div><div class="s">из ${rub(plan.money_goal)}${plan.money_goal ? (m.gap > 0 ? ` · отставание ${rub(m.gap)}` : ' · по графику') : ''}</div>
+        <div class="gm-tile c-money"><div class="k">Деньги месяца</div><div class="v">${rub(m.in)}</div><div class="s">из ${rub(plan.money_goal)}${plan.money_goal ? (m.gap > 0 ? ` · отставание ${rub(m.gap)}` : ' · по графику') : ''}</div>
           <div class="gm-bar"><i style="width:${mPct}%;background:var(--green)"></i><b style="left:${pacePct}%" title="где нужно быть сегодня по графику"></b></div></div>
-        <div class="gm-tile"><div class="k">Сделки месяца</div><div class="v">${dealsGot} <span class="gm-of">из ${dealsPlan}</span></div><div class="s">нужно ${rub(m.per_day_needed)} в день до конца месяца</div></div>
-        <div class="gm-tile"><div class="k">Дисциплина</div><div class="v">${b.closed_days} <span class="gm-of">из ${b.work_days} дн.</span></div><div class="s">серия ${b.streak} дн. подряд · баллов за месяц ${fmtPts(b.month_points)}</div></div>
+        <div class="gm-tile c-deal"><div class="k">Сделки месяца</div><div class="v">${dealsGot} <span class="gm-of">из ${dealsPlan}</span></div><div class="s">нужно ${rub(m.per_day_needed)} в день до конца месяца</div></div>
+        <div class="gm-tile c-disc"><div class="k">Дисциплина</div><div class="v">${b.closed_days} <span class="gm-of">из ${b.work_days} дн.</span></div><div class="s">серия ${b.streak} дн. подряд · баллов за месяц ${fmtPts(b.month_points)}</div></div>
       </div>
 
       ${p && (p.better || p.tomorrow) && isToday ? `<div class="gm-banner"><b>Решение вчерашнего дня</b>${p.tomorrow ? `<div>${esc2(p.tomorrow)}</div>` : ''}${p.better ? `<div class="gm-hint">Что улучшить: ${esc2(p.better)}</div>` : ''}</div>` : ''}
 
       <div class="gm-cols">
-        <div style="display:flex;flex-direction:column;gap:14px">
-        <div class="gm-card" data-tasks><h3>Задачи на сегодня<span class="sp"></span><span class="gm-hint" style="font-weight:400">${tasksLeft ? 'осталось ' + tasksLeft : ''}</span></h3>
-          <div class="gm-tadd"><select data-tkey>${actOpts('')}</select>
-            <input data-ttext placeholder="Договориться о встрече с @фамилия… — @ ищет в CRM и Google Контактах" autocomplete="off">
-            <button class="primary" data-tadd>Добавить</button><div class="gm-ac" data-ac hidden></div></div>
-          <div data-tlist style="margin-top:6px">${tasksHtml || '<div class="gm-hint" style="padding:8px 0">Запишите конкретные шаги с людьми. Галочка «сделано» сама засчитает баллы действию.</div>'}</div></div>
-        <div class="gm-card"><h3>План дня<span class="sp"></span><button data-edit-actions>Настроить норму</button></h3>
+        <div class="gm-col c">
+        <div class="gm-card" data-tasks data-card="tasks"><h3>Задачи на сегодня<span class="sp"></span><span class="gm-hint" style="font-weight:400">${reqLeft ? 'обязательных осталось ' + reqLeft : 'обязательные выполнены'}</span></h3>
+          <div class="gm-sub"><span>Обязательные · минимум ${fmtPts(reqPts)} баллов</span></div>
+          <div class="gm-hint" style="margin-bottom:4px">Этот минимум каждый день ведёт к плану месяца. Впишите, что и с кем: после @ выпадут люди из CRM и Google Контактов.</div>
+          ${reqHtml}
+          <div class="gm-sub"><span>Дополнительно</span></div>
+          ${extraHtml}
+          <div class="gm-tadd" style="margin-top:6px"><select data-tkey>${actOpts('')}</select>
+            <input data-ttext placeholder="Ещё задача: что и с кем — @фамилия" autocomplete="off">
+            <button class="primary" data-tadd>Добавить</button><div class="gm-ac" data-ac hidden></div></div></div>
+        <div class="gm-card" data-card="day"><h3>План дня<span class="sp"></span><button data-edit-actions>Настроить норму</button></h3>
           <table class="gm-tbl gm-day"><thead><tr><th>Действие</th><th class="num">Норма</th><th class="num">Факт</th><th></th><th class="num">Баллы</th><th></th></tr></thead><tbody>${rows}</tbody></table>
           <div data-actions-ed></div></div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:14px">
-          <div class="gm-card"><h3>План месяца · ${new Date(b.month + '-01T12:00:00').toLocaleDateString('ru-RU', {month:'long', year:'numeric'})}<span class="sp"></span><button data-edit-plan>Изменить</button></h3>
+        <div class="gm-col l">
+          <div class="gm-card" data-card="month"><h3>План месяца <span class="gm-hint" style="font-weight:400">${new Date(b.month + '-01T12:00:00').toLocaleDateString('ru-RU', {month:'long'})}</span><span class="sp"></span><button data-edit-plan>Изменить</button></h3>
             ${goals}${plan.note ? `<div class="gm-hint" style="margin-top:8px">${esc2(plan.note)}</div>` : ''}<div data-plan-ed></div></div>
-          <div class="gm-card"><h3>Воронка месяца</h3>${funnel}<div class="gm-hint" style="margin-top:6px">% — переход с предыдущего шага</div></div>
-          <div class="gm-card"><h3>Дни месяца</h3>${cal}
-            <div class="gm-hint" style="margin-top:8px">Зелёный — день закрыт: внедрение сделано и норма набрана.</div></div>
+          <div class="gm-card" data-card="funnel"><h3>Воронка месяца</h3>${funnel}<div class="gm-hint" style="margin-top:6px">% — переход с предыдущего шага</div></div>
         </div>
-      </div>
-
-      <div class="gm-card gm-f" data-refl><h3>Итоги дня${r.ts ? ' <span class="gm-hint" style="font-weight:400">сохранено</span>' : ''}</h3>
+        <div class="gm-col r">
+          <div class="gm-card" data-card="cal"><h3>Дни месяца</h3>${cal}
+            <div class="gm-hint" style="margin-top:8px">Зелёный — день закрыт: внедрение сделано и норма набрана.</div></div>
+      <div class="gm-card gm-f" data-refl data-card="refl"><h3>Итоги дня${r.ts ? ' <span class="gm-hint" style="font-weight:400">сохранено</span>' : ''}</h3>
         <div class="gm-f2">
           <div><label>Деньги на руки сегодня, ₽</label><input data-f="money_in" inputmode="numeric" value="${r.money_in || ''}" placeholder="0"></div>
           <div><label>Главное действие на завтра</label><input data-f="tomorrow" value="${esc2(r.tomorrow)}"></div>
@@ -226,7 +304,11 @@
         <label>Что сделал для роста дохода</label><textarea data-f="income">${esc2(r.income)}</textarea>
         <label>Что можно было сделать лучше</label><textarea data-f="better">${esc2(r.better)}</textarea>
         <div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="primary" data-save-refl>Сохранить</button>
-          <span class="gm-hint">Решение на завтра выйдет первым на рабочем столе и в утреннем сообщении Telegram.</span></div></div>
+          <span class="gm-hint">Решение на завтра выйдет первым на рабочем столе и в утреннем сообщении Telegram.</span></div>
+        <div class="gm-log" data-log><div class="gm-loghd" data-logtoggle><span>Журнал итогов · ${(b.reflection_log || []).length}</span></div>
+          <div class="gm-logls">${logHtml || '<div class="gm-hint">Здесь появятся итоги по дням.</div>'}</div></div></div>
+        </div>
+      </div>
     </div>`;
 
     const reload = d => render(v, d);
@@ -250,6 +332,22 @@
       post('/api/game/reflection', {...f, day: b.day}).then(reload).catch(fail);
     };
     wireTasks(v, b, reload, fail);
+    const fold = JSON.parse(localStorage.getItem('gm-fold') || '{}');
+    const log = v.querySelector('[data-log]');
+    if (fold.log) log.classList.add('closed');
+    log.querySelector('[data-logtoggle]').onclick = () => {
+      log.classList.toggle('closed'); fold.log = log.classList.contains('closed');
+      localStorage.setItem('gm-fold', JSON.stringify(fold)); };
+    v.querySelectorAll('[data-goday]').forEach(x => x.onclick = () => { DAY = x.dataset.goday; viewGame(v).catch(fail); });
+    v.querySelectorAll('.gm-card[data-card]').forEach(c => {
+      if (fold[c.dataset.card]) c.classList.add('collapsed');
+      c.querySelector('h3').addEventListener('click', e => {
+        if (e.target.closest('button,input,select,a')) return;
+        c.classList.toggle('collapsed');
+        fold[c.dataset.card] = c.classList.contains('collapsed');
+        localStorage.setItem('gm-fold', JSON.stringify(fold));
+      });
+    });
     v.querySelector('[data-edit-plan]').onclick = () => planEditor(v, b, reload, fail);
     v.querySelector('[data-edit-actions]').onclick = () => actionsEditor(v, b, reload, fail);
   }
@@ -299,13 +397,16 @@
     return '';
   }
 
-  function wireTasks(v, b, reload, fail) {
-    const box = v.querySelector('[data-tasks]');
-    const inp = box.querySelector('[data-ttext]'), sel = box.querySelector('[data-tkey]'), ac = box.querySelector('[data-ac]');
-    let person = null, items = [], cur = 0, seq = 0, timer = null, keyTouched = false, at = null;
-    sel.onchange = () => keyTouched = true;
+  const SHORT = {impl:'Внедрение', lead:'Новый лид', meet_set:'Встреча', present:'Диагностика', push:'КП / дожим', won:'Оплата'};
+  const HINT = {impl:'Какая задача по проекту и для кого — @клиент', lead:'Кому написать / с кем начать диалог — @фамилия',
+    meet_set:'С кем договориться о встрече — @фамилия', present:'Кому провести диагностику / презентацию — @фамилия',
+    push:'Кому КП, счёт, дату оплаты — @фамилия', won:'Кто оплачивает — @фамилия'};
+
+  // «@фамилия» в поле → список людей CRM + Google под полем. Возвращает текущего выбранного человека.
+  function attachMention(inp, ac, onEnter) {
+    let person = null, items = [], cur = 0, seq = 0, timer = null, at = null;
     const hide = () => { ac.hidden = true; items = []; at = null; };
-    const mention = () => {   // «@текст» перед курсором
+    const mention = () => {
       const pos = inp.selectionStart, m = inp.value.slice(0, pos).match(/(^|\s)@([^@\n]*)$/);
       return m ? {start: pos - m[2].length - 1, end: pos, q: m[2]} : null;
     };
@@ -323,34 +424,49 @@
       person = p.src === 'crm' ? {contact_id: p.contact_id, name: p.name} : {name: p.name, phone: p.phone};
       hide(); inp.focus(); inp.setSelectionRange(caret, caret);
     };
-    const search = () => {
+    inp.addEventListener('input', () => {
+      if (person && !inp.value.includes(person.name)) person = null;   // имя стёрли — отвязываем
       at = mention();
       if (!at) return hide();
       clearTimeout(timer);
       timer = setTimeout(() => { const my = ++seq, q = at ? at.q.trim() : '';
         fetch('/api/game/people?q=' + encodeURIComponent(q)).then(r => r.json()).then(d => {
           if (my !== seq || !at) return; items = d.items || []; cur = 0; draw(d.google_error); }); }, 200);
-    };
-    inp.oninput = () => {
-      if (person && !inp.value.includes(person.name)) person = null;   // имя стёрли — отвязываем
-      if (!keyTouched) sel.value = guessKey(inp.value, b.actions);
-      search();
-    };
-    inp.onkeydown = e => {
+    });
+    inp.addEventListener('keydown', e => {
       if (!ac.hidden && items.length) {
         if (e.key === 'ArrowDown') { cur = Math.min(items.length - 1, cur + 1); draw(); e.preventDefault(); return; }
         if (e.key === 'ArrowUp') { cur = Math.max(0, cur - 1); draw(); e.preventDefault(); return; }
         if (e.key === 'Enter' || e.key === 'Tab') { choose(cur); e.preventDefault(); return; }
       }
       if (e.key === 'Escape') hide();
-      else if (e.key === 'Enter') add();
+      else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
+    });
+    inp.addEventListener('blur', () => setTimeout(hide, 150));
+    return () => person;
+  }
+
+  function wireTasks(v, b, reload, fail) {
+    const box = v.querySelector('[data-tasks]');
+    const save = (inp, key, getPerson) => {
+      const text = inp.value.trim(); if (!text || inp.dataset.busy) return;
+      inp.dataset.busy = '1';
+      post('/api/game/task', {day: b.day, text, key, ...(getPerson() || {})}).then(reload)
+        .catch(e => { delete inp.dataset.busy; fail(e); });
     };
-    inp.onblur = () => setTimeout(hide, 150);
-    const add = () => {
-      const text = inp.value.trim(); if (!text) return;
-      post('/api/game/task', {day: b.day, text, key: sel.value, ...(person || {})}).then(reload).catch(fail);
-    };
-    box.querySelector('[data-tadd]').onclick = add;
+    // обязательные строки: Enter или уход из поля — сохранить
+    box.querySelectorAll('[data-slot]').forEach(inp => {
+      const ac = inp.parentElement.querySelector('.gm-ac');
+      const getP = attachMention(inp, ac, () => save(inp, inp.dataset.slot, getP));
+      inp.addEventListener('blur', () => setTimeout(() => { if (ac.hidden && document.activeElement !== inp) save(inp, inp.dataset.slot, getP); }, 250));
+    });
+    // дополнительная задача
+    const inp = box.querySelector('[data-ttext]'), sel = box.querySelector('[data-tkey]');
+    let keyTouched = false;
+    sel.onchange = () => keyTouched = true;
+    inp.addEventListener('input', () => { if (!keyTouched) sel.value = guessKey(inp.value, b.actions); });
+    const getP = attachMention(inp, box.querySelector('[data-ac]'), () => save(inp, sel.value, getP));
+    box.querySelector('[data-tadd]').onclick = () => save(inp, sel.value, getP);
     box.querySelectorAll('[data-tdone]').forEach(x => x.onchange = () =>
       post('/api/game/task', {day: b.day, id: +x.dataset.tdone, done: x.checked}).then(reload).catch(fail));
     box.querySelectorAll('[data-tkeyset]').forEach(x => x.onchange = () =>

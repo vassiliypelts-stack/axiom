@@ -2855,8 +2855,10 @@ def _proxy_scheduler() -> None:
                 # Логика цепочки: пробив даёт tg_user_id и bio, и ровно в этот момент
                 # появляется, что читать. Отдельным расписанием это делать незачем —
                 # без свежепробитых людей обогащать всё равно некого.
+                # Обогащение тратит модель диалогов (дорогую) — по умолчанию только по
+                # кнопке «Обогатить сейчас» на странице «Парсер» (решение 03.12.2026).
                 with database.get_conn() as conn:
-                    enrich_on = database.get_setting(conn, "tgenrich_auto", "on") != "off"
+                    enrich_on = database.get_setting(conn, "tgenrich_auto", "off") == "on"
                 if enrich_on:
                     res2 = subprocess.run([sys.executable, "-m", "channels.enrich_tg",
                                            "--limit", "50"],
@@ -2875,11 +2877,14 @@ def _proxy_scheduler() -> None:
         # до первого сообщения, а агент опирается на него в разговоре.
         try:
             with database.get_conn() as conn:
-                eauto = database.get_setting(conn, "tgenrich_auto", "on")
+                # По умолчанию ВЫКЛ: каждый человек — вызов модели диалогов, а цикл
+                # каждые 30 минут жёг токены без участия Василия. Включается галочкой
+                # на странице «Парсер» → «Досье из Telegram» (решение 03.12.2026).
+                eauto = database.get_setting(conn, "tgenrich_auto", "off")
                 eint = int(database.get_setting(conn, "tgenrich_interval_min", "30"))
                 elast = database.get_setting(conn, "tgenrich_last_run_ts", "0")
                 elimit = int(database.get_setting(conn, "tgenrich_limit", "40"))
-            if eauto != "off" and (time.time() - float(elast or 0)) >= eint * 60:
+            if eauto == "on" and (time.time() - float(elast or 0)) >= eint * 60:
                 with database.get_conn() as conn:
                     database.set_setting(conn, "tgenrich_last_run_ts", str(time.time()))
                 res = subprocess.run([sys.executable, "-m", "channels.enrich_tg", "--web-only",
@@ -5430,9 +5435,38 @@ def contact_read_chats(contact_id: int, payload: dict = Body(default={})) -> JSO
 def enrich_tg_batch(payload: dict = Body(default={})) -> JSONResponse:
     """Пачкой — по тем, кого ещё не читали из Telegram. В фон: это десятки минут."""
     limit = int(payload.get("limit") or 50)
-    _spawn("channels.enrich_tg", "--limit", str(limit))
+    args = ["--limit", str(limit)]
+    if payload.get("web_only"):
+        args.append("--web-only")
+    _spawn("channels.enrich_tg", *args)
     return JSONResponse({"ok": True, "limit": limit,
                          "message": "запущено обогащение из Telegram в фоне"})
+
+
+@app.get("/api/enrich_tg/auto")
+def enrich_tg_auto_get() -> JSONResponse:
+    """Состояние фонового обогащения досье (по умолчанию выключено — тратит модель)."""
+    database.init_db()
+    with database.get_conn() as conn:
+        left = conn.execute(
+            "SELECT COUNT(*) c FROM contacts WHERE tg_enriched_at IS NULL "
+            "AND (tg_user_id IS NOT NULL OR COALESCE(username,'')<>'') "
+            "AND deleted_at IS NULL AND COALESCE(is_test,0)=0").fetchone()["c"]
+        return JSONResponse({
+            "auto": database.get_setting(conn, "tgenrich_auto", "off") == "on",
+            "interval_min": int(database.get_setting(conn, "tgenrich_interval_min", "30")),
+            "limit": int(database.get_setting(conn, "tgenrich_limit", "40")),
+            "left": left,
+            "model": config.MODEL,
+        })
+
+
+@app.post("/api/enrich_tg/auto")
+def enrich_tg_auto_set(payload: dict = Body(...)) -> JSONResponse:
+    auto = "on" if payload.get("auto") else "off"
+    with database.get_conn() as conn:
+        database.set_setting(conn, "tgenrich_auto", auto)
+    return JSONResponse({"ok": True, "auto": auto == "on"})
 
 
 @app.post("/api/enrich")

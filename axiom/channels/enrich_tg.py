@@ -253,7 +253,10 @@ async def _one(client, c: dict) -> tuple[bool, str]:
 
     try:
         data = llm.structured(
-            config.agent_model(),
+            # Досье — массовая задача (см. config.py): дешёвая MODEL, а не модель
+            # живых диалогов. До 03.12.2026 здесь стоял agent_model() (Sonnet) — это
+            # и был главный расход токенов Аксиома.
+            config.MODEL,
             "Ты аналитик лидов. Отвечаешь строго по фактам из текста, без домыслов.",
             [{"role": "user", "content": _prompt(c, bio, pinned, posts)}],
             TgProfile,

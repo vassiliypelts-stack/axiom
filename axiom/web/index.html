@@ -10111,6 +10111,16 @@ async function viewParser(v){
     <div id="p-sched-list" class="sub">загружаю…</div>
   </div>
   <div class="card" style="margin-bottom:16px">
+    <b style="font-size:14px">🧠 Досье из Telegram <span class="hint">· тратит модель</span></b>
+    <div class="sub" style="margin:6px 0 12px">Читает bio и личный канал человека, модель собирает досье. Каждый человек — платный вызов модели, поэтому по умолчанию только по кнопке.</div>
+    <div class="ttoolbar" style="margin:0">
+      <button type="button" id="te-run">Обогатить сейчас</button>
+      <label class="hint" style="display:inline-flex;align-items:center;gap:4px">сколько <input id="te-lim" type="number" min="5" max="200" value="40" style="width:64px"></label>
+      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="te-auto"> 🕒 автоматически каждые 30 мин</label>
+      <span class="hint" id="te-msg"></span>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:16px">
     <b style="font-size:14px">🔗 Инвайты закрытых групп</b>
     <div class="sub" style="margin:6px 0 12px">Соберёт ссылки t.me/+… из сообщений и покажет, что за группой (название, участники) — без вступления. Вступаешь вручную, потом парсишь.</div>
     <div class="row2">
@@ -10520,6 +10530,28 @@ async function viewParser(v){
   if($("#ex-refresh"))$("#ex-refresh").onclick=loadExports;
 
   wireCollapse(v);
+
+  // ---- Досье из Telegram: по кнопке, авто — только осознанно (тратит модель) ----
+  (async()=>{
+    const run=$("#te-run"),lim=$("#te-lim"),cb=$("#te-auto"),msg=$("#te-msg");
+    if(!run)return;
+    const info=async()=>{try{const a=await api("/api/enrich_tg/auto");
+      cb.checked=!!a.auto;msg.textContent=`в очереди: ${a.left} · модель ${a.model}`+(a.auto?" · авто ВКЛ":"");}catch(e){}};
+    info();
+    cb.onchange=async()=>{
+      if(cb.checked&&!confirm("Включить автообогащение каждые 30 минут?\n\nКаждый человек — платный вызов модели, это будет идти без тебя."))
+        {cb.checked=false;return;}
+      try{await api("/api/enrich_tg/auto",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({auto:cb.checked})});}catch(e){msg.textContent="не сохранилось — сервер не ответил";return;}
+      info();};
+    run.onclick=async()=>{const n=Math.max(5,Math.min(+lim.value||40,200));
+      run.disabled=true;
+      try{const r=await api("/api/enrich_tg",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({limit:n,web_only:true})});
+        msg.textContent=r&&r.ok?`запущено на ${n} человек — идёт фоном, досье появятся в карточках`:("ошибка: "+(r&&r.error||"нет ответа"));
+      }catch(e){msg.textContent="сервер не ответил";}
+      finally{setTimeout(()=>{run.disabled=false;},5000);}};
+  })();
 
   // ---- Постоянные задачи парсинга: та же форма выше, но по таймеру на сервере ----
   const MODE_RU={search:"поиск групп",admins:"админы",active:"активные комментаторы",all:"админы+активные",members:"участники"};

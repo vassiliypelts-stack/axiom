@@ -111,6 +111,18 @@ CREATE TABLE IF NOT EXISTS game_tasks (
     ts         TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_game_tasks_day ON game_tasks(day);
+-- Финансовый баланс месяца: потребности, обязательства, мои долги, мне должны.
+CREATE TABLE IF NOT EXISTS game_finance (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    month   TEXT NOT NULL,
+    kind    TEXT NOT NULL,               -- need | oblig | debt | owed
+    title   TEXT NOT NULL,
+    amount  INTEGER DEFAULT 0,
+    top     INTEGER DEFAULT 0,           -- топ-приоритет
+    paid    INTEGER DEFAULT 0,           -- закрыто (оплачено / получено)
+    sort    INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_game_finance_month ON game_finance(month);
 """
 
 # Норма дня по умолчанию — правится на экране. Блок «внедрение» обязателен: день
@@ -172,6 +184,11 @@ def ensure_schema() -> None:
                 conn.execute(
                     "INSERT INTO game_actions (key,title,block,daily_target,points,crm_stages,sort_order) "
                     "VALUES (?,?,?,?,?,?,?)", (k, t, b, tg, p, st, i))
+        # задачи из плана недели (БМП): откуда пришли и из какого раздела
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(game_tasks)")}
+        for col in ("src", "section"):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE game_tasks ADD COLUMN {col} TEXT")
 
 
 def sync_crm(force: bool = False) -> int:
@@ -376,6 +393,8 @@ def board(conn, day: str | None = None) -> dict:
         "reflection": refl.get(day), "prev_reflection": dict(prev) if prev else None,
         "pipelines": [dict(r) for r in conn.execute("SELECT id, name FROM pipelines ORDER BY id")],
         "tasks": _tasks(conn, day, today),
+        "plan_source": database.get_setting(conn, "game_plan_source", "") or "",
+        "finance": _finance(conn, month, today[:7]),
         # журнал итогов дня: свежие сверху, пустые записи не показываем
         "reflection_log": [dict(r) for r in conn.execute(
             "SELECT day, money_in, income, better, tomorrow FROM game_reflection "
@@ -453,13 +472,126 @@ def _tasks(conn, day: str, today: str) -> list:
     rows = conn.execute(
         "SELECT t.*, COALESCE(c.name, c.person_name, t.name) pname FROM game_tasks t "
         "LEFT JOIN contacts c ON c.id=t.contact_id "
-        "WHERE t.day=? OR t.done_day=? OR (?=? AND t.day<? AND t.done_day IS NULL) "
+        "WHERE COALESCE(t.src,'')<>'plan-deleted' AND "
+        "(t.day=? OR t.done_day=? OR (?=? AND t.day<? AND t.done_day IS NULL)) "
         "ORDER BY (t.done_day IS NOT NULL), t.day, t.id",
         (day, day, day, today, day)).fetchall()
     return [{"id": r["id"], "day": r["day"], "key": r["key"], "text": r["text"],
+             "src": r["src"], "section": r["section"],
              "contact_id": r["contact_id"], "name": r["pname"], "phone": r["phone"],
              "done": bool(r["done_day"]), "carried": r["day"] < day and not r["done_day"]}
             for r in rows]
+
+
+# Действие нормы по словам задачи (как подсказка в интерфейсе).
+_GUESS = [(r"заявк|\bлид|познаком|прозвон", "lead"),
+          (r"встреч|созвон|зум|zoom", "meet_set"), (r"презент|диагност|разбор|демо|показ", "present"),
+          (r"\bкп\b|коммерческ|сч[её]т|оплат|дожим|договор|оффер|бронь", "push"),
+          (r"внедр|сдать|этап|доделат|настро", "impl")]
+
+
+def guess_key(conn, text: str) -> str | None:
+    import re
+    keys = {r["key"] for r in conn.execute("SELECT key FROM game_actions WHERE active=1")}
+    for rx, k in _GUESS:
+        if k in keys and re.search(rx, text, re.I):
+            return k
+    return None
+
+
+def _guess_contact(conn, text: str):
+    """«Сергей Кондратьев — оффер…» → контакт CRM, если по имени он один."""
+    import re
+    head = re.split(r"\s+[—–-]\s+|:", text, maxsplit=1)[0].strip()
+    words = [w for w in head.split() if w[:1].isupper() and w.isalpha()]
+    if not 1 <= len(words) <= 3 or len(words) != len(head.split()):
+        return None, None
+    sql = " AND ".join("(COALESCE(name,'')||' '||COALESCE(person_name,'')) LIKE ?" for _ in words)
+    rows = conn.execute(f"SELECT id, COALESCE(name, person_name) n FROM contacts WHERE deleted_at IS NULL AND {sql} LIMIT 2",
+                        [f"%{w}%" for w in words]).fetchall()
+    return (rows[0]["id"], head) if len(rows) == 1 and len(words) >= 2 else (None, None)
+
+
+def import_plan(conn, days: dict) -> dict:
+    """План недели/дня → задачи. На каждый присланный день: новые строки
+    добавляются, пропавшие из плана и ещё не сделанные удаляются, сделанные и
+    добавленные руками не трогаются."""
+    stat = {"added": 0, "removed": 0, "kept": 0}
+    for day, items in days.items():
+        have = {r["text"]: r for r in conn.execute(
+            "SELECT id, text, done_day, src FROM game_tasks WHERE day=? AND src IN ('plan','plan-deleted')",
+            (day,))}
+        want = []
+        for it in items:
+            t = (it.get("text") or "").strip()
+            if t and t not in want:
+                want.append(t)
+        sections = {(it.get("text") or "").strip(): it.get("section") for it in items}
+        for t, r in have.items():
+            if t not in want and not r["done_day"] and r["src"] == "plan":
+                conn.execute("DELETE FROM game_tasks WHERE id=?", (r["id"],))
+                stat["removed"] += 1
+        for t in want:
+            if t in have:
+                stat["kept"] += 1
+                continue
+            cid, name = _guess_contact(conn, t)
+            conn.execute("INSERT INTO game_tasks (day,key,text,contact_id,name,src,section) "
+                         "VALUES (?,?,?,?,?,'plan',?)", (day, guess_key(conn, t), t, cid, name, sections.get(t)))
+            stat["added"] += 1
+    return stat
+
+
+FIN_KINDS = ("need", "oblig", "debt", "owed")
+
+
+def _finance(conn, month: str, cur_month: str) -> dict:
+    """Баланс месяца. Новый месяц без записей — переносим незакрытое из прошлого."""
+    rows = conn.execute("SELECT * FROM game_finance WHERE month=? ORDER BY kind, top DESC, sort, id",
+                        (month,)).fetchall()
+    if not rows and month == cur_month:
+        prev = conn.execute("SELECT MAX(month) m FROM game_finance WHERE month<?", (month,)).fetchone()["m"]
+        if prev:
+            conn.execute("INSERT INTO game_finance (month,kind,title,amount,top,paid,sort) "
+                         "SELECT ?,kind,title,amount,top,0,sort FROM game_finance WHERE month=? AND paid=0",
+                         (month, prev))
+            rows = conn.execute("SELECT * FROM game_finance WHERE month=? ORDER BY kind, top DESC, sort, id",
+                                (month,)).fetchall()
+    items = [dict(r) for r in rows]
+    tot = {k: {"all": 0, "left": 0} for k in FIN_KINDS}
+    for it in items:
+        t = tot.get(it["kind"])
+        if t is not None:
+            t["all"] += it["amount"] or 0
+            t["left"] += 0 if it["paid"] else (it["amount"] or 0)
+    return {"items": items, "totals": tot}
+
+
+@router.post("/api/game/finance")
+def api_finance(data: dict = Body(...)) -> JSONResponse:
+    """Добавить (без id) / изменить поля (id + title|amount|top|paid|kind) / удалить (id + delete)."""
+    with database.get_conn() as conn:
+        day = data.get("day") or _today(conn)
+        fid = data.get("id")
+        if not fid:
+            title = (data.get("title") or "").strip()
+            if not title or data.get("kind") not in FIN_KINDS:
+                return _err(ValueError("нужно название и раздел"))
+            conn.execute("INSERT INTO game_finance (month,kind,title,amount,top) VALUES (?,?,?,?,?)",
+                         (data.get("month") or day[:7], data["kind"], title,
+                          int(data.get("amount") or 0), 1 if data.get("top") else 0))
+        elif data.get("delete"):
+            conn.execute("DELETE FROM game_finance WHERE id=?", (int(fid),))
+        else:
+            for col in ("title", "amount", "top", "paid", "kind"):
+                if col in data:
+                    val = data[col]
+                    if col in ("amount", "top", "paid"):
+                        val = int(val or 0)
+                    elif col == "kind" and val not in FIN_KINDS:
+                        continue
+                    conn.execute(f"UPDATE game_finance SET {col}=? WHERE id=?", (val, int(fid)))
+        return JSONResponse(board(conn, day))
 
 
 @router.post("/api/game/task")
@@ -485,7 +617,10 @@ def api_task(data: dict = Body(...)) -> JSONResponse:
         if data.get("delete"):
             if t["event_id"]:
                 conn.execute("DELETE FROM game_events WHERE id=?", (t["event_id"],))
-            conn.execute("DELETE FROM game_tasks WHERE id=?", (t["id"],))
+            if t["src"] == "plan":   # задачу из БМП прячем, чтобы следующая загрузка её не вернула
+                conn.execute("UPDATE game_tasks SET src='plan-deleted', event_id=NULL WHERE id=?", (t["id"],))
+            else:
+                conn.execute("DELETE FROM game_tasks WHERE id=?", (t["id"],))
         elif "key" in data and "done" not in data:
             conn.execute("UPDATE game_tasks SET key=? WHERE id=?", (data.get("key") or None, t["id"]))
             if t["event_id"]:

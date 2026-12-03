@@ -151,6 +151,28 @@
   .gm-le .ln{display:flex;gap:6px;line-height:1.4;margin-top:2px}
   .gm-le .ln b{flex:none;width:58px;font-size:11px;color:var(--muted);font-weight:600;padding-top:1px}
   .gm-le .ok{font-size:10px;padding:1px 6px;border-radius:8px;background:color-mix(in srgb,var(--c-money) 15%,transparent);color:var(--c-money);font-weight:700}
+  .gm-tag.plan{background:color-mix(in srgb,var(--c-deal) 12%,transparent);color:color-mix(in srgb,var(--c-deal) 80%,var(--text))}
+  .gm-fsum{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:6px}
+  .gm-fsum div{background:var(--panel2);border-radius:8px;padding:6px 10px}
+  .gm-fsum small{display:block;font-size:11px;color:var(--muted)}
+  .gm-fsum b{font-size:15px;font-variant-numeric:tabular-nums}
+  .gm-fsum b.pos{color:var(--c-money)}.gm-fsum b.neg{color:var(--red)}
+  .gm-fs{margin-top:10px;--k:var(--muted)}
+  .gm-fs.k-need{--k:var(--c-day)}.gm-fs.k-oblig{--k:var(--c-disc)}.gm-fs.k-debt{--k:var(--red)}.gm-fs.k-owed{--k:var(--c-money)}
+  .gm-fh{display:flex;align-items:baseline;gap:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--k);border-bottom:2px solid color-mix(in srgb,var(--k) 30%,transparent);padding-bottom:3px}
+  .gm-fh span{flex:1}.gm-fh b{font-size:12px;font-variant-numeric:tabular-nums}.gm-fh small{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)}
+  .gm-fr{display:flex;align-items:center;gap:4px;padding:2px 0;border-bottom:1px solid var(--border)}
+  .gm-fr input[type=checkbox]{width:15px;height:15px;flex:none;accent-color:var(--c-money)}
+  .gm-fr .star{border:0;background:none;cursor:pointer;color:var(--muted);font-size:14px;padding:0 2px;width:20px}
+  .gm-fr.top .star{color:var(--c-disc)}
+  .gm-fr.top .ti{font-weight:700}
+  .gm-fr input.ti,.gm-fr input.am{border:1px solid transparent;background:transparent;padding:3px 4px;font-size:13px;border-radius:5px;min-width:0}
+  .gm-fr input.ti{flex:1}.gm-fr input.am{width:82px;text-align:right;font-variant-numeric:tabular-nums}
+  .gm-fr input.ti:hover,.gm-fr input.am:hover,.gm-fr input:focus{border-color:var(--border);background:var(--panel)}
+  .gm-fr.paid input.ti,.gm-fr.paid input.am{text-decoration:line-through;color:var(--muted)}
+  .gm-fr.add{border-bottom:0}.gm-fr.add span{width:43px;flex:none}
+  .gm-fr .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;opacity:0}
+  .gm-fr:hover .del{opacity:1}
   @media (max-width:700px){.gm-tadd{flex-wrap:wrap}.gm-tadd select{width:100%}.gm-ac{left:0}}
   `;
   const esc2 = s => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -268,7 +290,7 @@
     const taskRow = (t, n, a) => `<div class="gm-task ${t.done ? 'done' : ''}">
         ${n ? `<span class="n">${n}.</span>` : ''}<input type="checkbox" data-tdone="${t.id}" ${t.done ? 'checked' : ''} title="сделано">
         ${a ? `<span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
-        <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}</div>
+        <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.src === 'plan' ? `<span class="gm-tag plan" title="из плана недели">${esc2(t.section || 'план')}</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}</div>
         ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : `<select data-tkeyset="${t.id}" title="какое действие засчитать">${actOpts(t.key)}</select>`}
         <button class="del" data-tdel="${t.id}" title="удалить">✕</button></div>`;
     // Обязательные: на каждое действие нормы — столько строк, сколько норма дня.
@@ -291,7 +313,24 @@
       if (outside && a.total >= a.daily_target && !mine.length) reqHtml += `<div class="gm-task done"><span class="n"></span><span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span><div class="tx">засчитано: ${a.total} (CRM / вручную)</div></div>`;
     });
     const extra = tasks.filter(t => !used.has(t.id));
-    const extraHtml = extra.map(t => taskRow(t, 0, null)).join('');
+    const planHtml = extra.filter(t => t.src === 'plan').map(t => taskRow(t, 0, null)).join('');
+    const extraHtml = extra.filter(t => t.src !== 'plan').map(t => taskRow(t, 0, null)).join('');
+    // финансовый баланс
+    const fin = b.finance || {items: [], totals: {}};
+    const FK = [['need', 'Потребности'], ['oblig', 'Обязательства'], ['debt', 'Долги'], ['owed', 'Мне должны']];
+    const ft = k => (fin.totals[k] || {all: 0, left: 0});
+    const mustLeft = ft('need').left + ft('oblig').left + ft('debt').left;
+    const balance = m.in + ft('owed').left - mustLeft;
+    const finRow = it => `<div class="gm-fr ${it.paid ? 'paid' : ''} ${it.top ? 'top' : ''}" data-fid="${it.id}">
+        <input type="checkbox" data-fpaid ${it.paid ? 'checked' : ''} title="${it.kind === 'owed' ? 'получено' : 'оплачено'}">
+        <button class="star" data-ftop title="топ-приоритет">${it.top ? '★' : '☆'}</button>
+        <input class="ti" data-fe="title" value="${esc2(it.title)}">
+        <input class="am" data-fe="amount" value="${it.amount ? Number(it.amount).toLocaleString('ru-RU') : ''}" inputmode="numeric" placeholder="₽">
+        <button class="del" data-fdel title="удалить">✕</button></div>`;
+    const finHtml = FK.map(([k, title]) => `<div class="gm-fs k-${k}"><div class="gm-fh"><span>${title}</span><b>${rub(ft(k).left)}</b>${ft(k).all !== ft(k).left ? `<small>из ${rub(ft(k).all)}</small>` : ''}</div>
+        ${fin.items.filter(i => i.kind === k).map(finRow).join('')}
+        <div class="gm-fr add"><span></span><input class="ti" data-fnew="${k}" placeholder="+ ${k === 'owed' ? 'кто должен' : 'добавить'}"><input class="am" data-fnewam="${k}" placeholder="₽" inputmode="numeric"></div></div>`).join('');
+
     v.innerHTML = `<div class="gm">
       <div class="gm-nav"><button data-nav="-1">‹</button><b style="min-width:170px;text-align:center">${dayLabel(b.day)}</b><button data-nav="1" ${isToday ? 'disabled' : ''}>›</button>
         ${isToday ? '' : '<button data-nav="0">Сегодня</button>'}<span style="flex:1"></span>${status}</div>
@@ -313,6 +352,7 @@
           <div class="gm-sub"><span>Обязательные · минимум ${fmtPts(reqPts)} баллов</span></div>
           <div class="gm-hint" style="margin-bottom:4px">Этот минимум каждый день ведёт к плану месяца. Впишите, что и с кем: после @ выпадут люди из CRM и Google Контактов.</div>
           ${reqHtml}
+          ${planHtml ? `<div class="gm-sub"><span>По плану недели</span><small style="font-weight:400;text-transform:none;letter-spacing:0">${esc2(b.plan_source || '')}</small></div>${planHtml}` : ''}
           <div class="gm-sub"><span>Дополнительно</span></div>
           ${extraHtml}
           <div class="gm-tadd" style="margin-top:6px"><select data-tkey>${actOpts('')}</select>
@@ -325,6 +365,15 @@
         <div class="gm-col l">
           <div class="gm-card" data-card="month"><h3>План месяца <span class="gm-hint" style="font-weight:400">${new Date(b.month + '-01T12:00:00').toLocaleDateString('ru-RU', {month:'long'})}</span><span class="sp"></span><button data-edit-plan>Изменить</button></h3>
             ${goals}${plan.note ? `<div class="gm-hint" style="margin-top:8px">${esc2(plan.note)}</div>` : ''}<div data-plan-ed></div></div>
+          <div class="gm-card" data-card="fin" data-fin><h3>Финансовый баланс<span class="sp"></span><span class="gm-hint" style="font-weight:400">${balance < 0 ? 'не хватает ' + rub(-balance) : 'закрыто'}</span></h3>
+            <div class="gm-fsum">
+              <div><small>Нужно закрыть</small><b>${rub(mustLeft)}</b></div>
+              <div><small>Пришло</small><b class="pos">${rub(m.in)}</b></div>
+              <div><small>Мне должны</small><b>${rub(ft('owed').left)}</b></div>
+              <div><small>Баланс</small><b class="${balance < 0 ? 'neg' : 'pos'}">${balance < 0 ? '−' : ''}${rub(Math.abs(balance))}</b></div>
+            </div>
+            ${finHtml}
+            <div class="gm-hint" style="margin-top:6px">★ — топ-приоритет, идёт первым. Галочка — оплачено. Незакрытое переходит в следующий месяц.</div></div>
           <div class="gm-card" data-card="funnel"><h3>Воронка месяца</h3>${funnel}<div class="gm-hint" style="margin-top:6px">% — переход с предыдущего шага</div></div>
           <div class="gm-card" data-card="pipes"><h3>Воронки проектов</h3><div data-pipes><div class="gm-hint">загружаю…</div></div></div>
         </div>
@@ -367,6 +416,7 @@
       post('/api/game/reflection', {...f, day: b.day}).then(reload).catch(fail);
     };
     wireTasks(v, b, reload, fail);
+    wireFinance(v, b, reload, fail);
     fillPipes(v);
     const fold = JSON.parse(localStorage.getItem('gm-fold') || '{}');
     const log = v.querySelector('[data-log]');
@@ -509,6 +559,28 @@
       post('/api/game/task', {day: b.day, id: +x.dataset.tkeyset, key: x.value}).then(reload).catch(fail));
     box.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () =>
       post('/api/game/task', {day: b.day, id: +x.dataset.tdel, delete: true}).then(reload).catch(fail));
+  }
+
+  function wireFinance(v, b, reload, fail) {
+    const box = v.querySelector('[data-fin]'); if (!box) return;
+    const num = x => +String(x).replace(/[^\d]/g, '') || 0;
+    const send = d => post('/api/game/finance', {day: b.day, month: b.month, ...d}).then(reload).catch(fail);
+    box.querySelectorAll('[data-fid]').forEach(r => {
+      const id = +r.dataset.fid;
+      r.querySelector('[data-fpaid]').onchange = e => send({id, paid: e.target.checked ? 1 : 0});
+      r.querySelector('[data-ftop]').onclick = () => send({id, top: r.classList.contains('top') ? 0 : 1});
+      r.querySelector('[data-fdel]').onclick = () => send({id, delete: true});
+      r.querySelectorAll('[data-fe]').forEach(i => {
+        const orig = i.value;
+        i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { i.value = orig; i.blur(); } };
+        i.onchange = () => send({id, [i.dataset.fe]: i.dataset.fe === 'amount' ? num(i.value) : i.value.trim()});
+      });
+    });
+    box.querySelectorAll('[data-fnew]').forEach(i => {
+      const k = i.dataset.fnew, am = box.querySelector(`[data-fnewam="${k}"]`);
+      const add = () => { if (i.value.trim()) send({kind: k, title: i.value.trim(), amount: num(am.value)}); };
+      i.onkeydown = am.onkeydown = e => { if (e.key === 'Enter') add(); };
+    });
   }
 
   function alertBox(v, msg) {

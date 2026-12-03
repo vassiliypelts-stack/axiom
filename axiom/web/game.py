@@ -82,6 +82,35 @@ CREATE TABLE IF NOT EXISTS game_stage_moves (
     ts          TEXT DEFAULT (datetime('now'))   -- UTC
 );
 CREATE INDEX IF NOT EXISTS idx_game_moves_ts ON game_stage_moves(ts);
+-- С КЕМ сделано действие: человек из CRM (contact_id) или из Google Контактов
+-- (имя + телефон; карточку в CRM не заводим, чтобы личные контакты не попали
+-- в аудитории кампаний — это решит отдельная синхронизация).
+CREATE TABLE IF NOT EXISTS game_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    day        TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    contact_id INTEGER,
+    name       TEXT,
+    phone      TEXT,
+    ts         TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_game_events_day ON game_events(day);
+-- Задачи дня с конкретным человеком: «договориться о встрече с @Ивановым».
+-- Отметка «сделано» создаёт game_events (баллы действию key); невыполненные
+-- задачи переносятся на следующие дни, пока их не закроют или не удалят.
+CREATE TABLE IF NOT EXISTS game_tasks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    day        TEXT NOT NULL,             -- на какой день поставлена
+    key        TEXT,                      -- действие нормы (meet_set, present…)
+    text       TEXT NOT NULL,
+    contact_id INTEGER,
+    name       TEXT,
+    phone      TEXT,
+    done_day   TEXT,                      -- когда выполнена (NULL — не выполнена)
+    event_id   INTEGER,
+    ts         TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_game_tasks_day ON game_tasks(day);
 """
 
 # Норма дня по умолчанию — правится на экране. Блок «внедрение» обязателен: день
@@ -201,12 +230,21 @@ def _manual(conn, day_from: str, day_to: str) -> dict:
         "SELECT day, key, manual FROM game_log WHERE day>=? AND day<=?", (day_from, day_to))}
 
 
-def _day_board(actions, auto, manual, day) -> dict:
+def _events(conn, day_from: str, day_to: str) -> dict:
+    out: dict = {}
+    for r in conn.execute("SELECT day, key, COUNT(*) n FROM game_events "
+                          "WHERE day>=? AND day<=? GROUP BY 1,2", (day_from, day_to)):
+        out[(r["day"], r["key"])] = r["n"]
+    return out
+
+
+def _day_board(actions, auto, manual, day, events=None) -> dict:
     items, pts, norm, delivery_ok = [], 0, 0, True
+    events = events or {}
     for a in actions:
         stages = [s.strip() for s in (a["crm_stages"] or "").split(",") if s.strip()]
         au = sum(auto.get((day, s), 0) for s in stages)
-        ma = manual.get((day, a["key"]), 0)
+        ma = manual.get((day, a["key"]), 0) + events.get((day, a["key"]), 0)
         total = max(0, au + ma)
         pts += total * a["points"]
         norm += a["daily_target"] * a["points"]
@@ -216,6 +254,28 @@ def _day_board(actions, auto, manual, day) -> dict:
     closed = delivery_ok and pts >= norm and norm > 0
     return {"items": items, "points": pts, "norm": norm,
             "delivery_ok": delivery_ok, "closed": closed}
+
+
+def _attach_people(conn, items: list, day: str) -> None:
+    """К каждому действию — список людей: отмеченные вручную + сделки из CRM."""
+    by_key: dict = {}
+    for r in conn.execute(
+            "SELECT e.id, e.key, e.contact_id, COALESCE(c.name, e.name) name, e.phone "
+            "FROM game_events e LEFT JOIN contacts c ON c.id=e.contact_id "
+            "WHERE e.day=? ORDER BY e.id", (day,)):
+        by_key.setdefault(r["key"], []).append(
+            {"event_id": r["id"], "contact_id": r["contact_id"], "name": r["name"] or "без имени",
+             "phone": r["phone"], "src": "manual"})
+    a, b = _utc_range(conn, day, day)
+    moves = conn.execute(
+        "SELECT DISTINCT m.to_stage, d.contact_id, COALESCE(c.name, d.title, 'сделка #'||d.id) name "
+        "FROM game_stage_moves m JOIN deals d ON d.id=m.deal_id "
+        "LEFT JOIN contacts c ON c.id=d.contact_id WHERE m.ts>=? AND m.ts<?", (a, b)).fetchall()
+    for it in items:
+        stages = {s.strip() for s in (it["crm_stages"] or "").split(",") if s.strip()}
+        crm = [{"contact_id": m["contact_id"], "name": m["name"], "src": "crm"}
+               for m in moves if m["to_stage"] in stages]
+        it["people"] = crm + by_key.get(it["key"], [])
 
 
 def _month_bounds(month: str) -> tuple[str, str, int]:
@@ -245,7 +305,9 @@ def board(conn, day: str | None = None) -> dict:
     lo = min(hist_from, m_from)
     auto = _auto_counts(conn, lo, max(day, m_to))
     manual = _manual(conn, lo, max(day, m_to))
-    today_b = _day_board(actions, auto, manual, day)
+    ev = _events(conn, lo, max(day, m_to))
+    today_b = _day_board(actions, auto, manual, day, ev)
+    _attach_people(conn, today_b["items"], day)
 
     streak, d = 0, datetime.strptime(day, "%Y-%m-%d")
     if not today_b["closed"]:
@@ -255,17 +317,21 @@ def board(conn, day: str | None = None) -> dict:
         if d.weekday() == 6:              # воскресенье — выходной, серию не рвёт
             d -= timedelta(days=1)
             continue
-        if not _day_board(actions, auto, manual, ds)["closed"]:
+        if not _day_board(actions, auto, manual, ds, ev)["closed"]:
             break
         streak += 1
         d -= timedelta(days=1)
 
-    month_pts, closed_days, cal = 0, 0, []
+    month_pts, closed_days, cal, month_totals, work_days = 0, 0, [], {}, 0
     dd = datetime.strptime(m_from, "%Y-%m-%d")
     while dd.strftime("%Y-%m-%d") <= m_to:
         ds = dd.strftime("%Y-%m-%d")
-        b = _day_board(actions, auto, manual, ds)
+        b = _day_board(actions, auto, manual, ds, ev)
         month_pts += b["points"]
+        for it in b["items"]:
+            month_totals[it["key"]] = month_totals.get(it["key"], 0) + it["total"]
+        if ds <= today and dd.weekday() != 6:
+            work_days += 1
         closed_days += 1 if b["closed"] else 0
         cal.append({"day": ds, "points": b["points"], "closed": b["closed"],
                     "sunday": dd.weekday() == 6, "future": ds > today})
@@ -301,6 +367,7 @@ def board(conn, day: str | None = None) -> dict:
         "actions": today_b["items"], "points": today_b["points"], "norm": today_b["norm"],
         "delivery_ok": today_b["delivery_ok"], "closed": today_b["closed"],
         "streak": streak, "month_points": month_pts, "closed_days": closed_days,
+        "month_totals": month_totals, "work_days": work_days,
         "level": _level(month_pts), "calendar": cal,
         "plan": {"money_goal": money_goal, "goals": goals,
                  "note": mrow["note"] if mrow else "", "set": bool(mrow)},
@@ -308,6 +375,7 @@ def board(conn, day: str | None = None) -> dict:
                   "per_day_needed": max(0, round((money_goal - money_in) / left_days))},
         "reflection": refl.get(day), "prev_reflection": dict(prev) if prev else None,
         "pipelines": [dict(r) for r in conn.execute("SELECT id, name FROM pipelines ORDER BY id")],
+        "tasks": _tasks(conn, day, today),
     }
 
 
@@ -337,14 +405,163 @@ def api_board(day: str | None = None) -> JSONResponse:
 
 @router.post("/api/game/tick")
 def api_tick(data: dict = Body(...)) -> JSONResponse:
-    """Ручная отметка действия: delta = +1 / −1."""
+    """Отметка действия. delta=+1 с человеком (contact_id или name/phone из Google) —
+    запись в game_events; без человека — счётчик game_log. delta=−1 снимает
+    event_id, если он передан, иначе последнюю запись дня по этому действию."""
     key, delta = data.get("key"), int(data.get("delta") or 0)
     with database.get_conn() as conn:
         day = data.get("day") or _today(conn)
-        conn.execute("INSERT INTO game_log (day,key,manual) VALUES (?,?,?) "
-                     "ON CONFLICT(day,key) DO UPDATE SET manual=manual+excluded.manual",
-                     (day, key, delta))
+        cid, name, phone = data.get("contact_id"), data.get("name"), data.get("phone")
+        if delta > 0 and (cid or name or phone):
+            if not cid and phone:   # человек из Google уже есть в CRM — связываем
+                cid = _crm_by_phone(conn, phone)
+            conn.execute("INSERT INTO game_events (day,key,contact_id,name,phone) VALUES (?,?,?,?,?)",
+                         (day, key, cid, name, phone))
+        elif delta < 0 and data.get("event_id"):
+            conn.execute("DELETE FROM game_events WHERE id=?", (int(data["event_id"]),))
+        elif delta < 0 and (row := conn.execute(
+                "SELECT id FROM game_events WHERE day=? AND key=? ORDER BY id DESC LIMIT 1",
+                (day, key)).fetchone()) and not conn.execute(
+                "SELECT 1 FROM game_log WHERE day=? AND key=? AND manual>0", (day, key)).fetchone():
+            conn.execute("DELETE FROM game_events WHERE id=?", (row["id"],))
+        else:
+            conn.execute("INSERT INTO game_log (day,key,manual) VALUES (?,?,?) "
+                         "ON CONFLICT(day,key) DO UPDATE SET manual=manual+excluded.manual",
+                         (day, key, delta))
         return JSONResponse(board(conn, day))
+
+
+def _crm_by_phone(conn, phone: str):
+    from integrations.google_contacts import phone_key
+    pk = phone_key(phone or "")
+    if len(pk) < 6:
+        return None
+    for r in conn.execute("SELECT id, phone FROM contacts WHERE phone IS NOT NULL "
+                          "AND deleted_at IS NULL AND phone LIKE ?", (f"%{pk[-10:]}",)):
+        if phone_key(r["phone"]) == pk:
+            return r["id"]
+    return None
+
+
+def _tasks(conn, day: str, today: str) -> list:
+    """Задачи дня. Сегодня — плюс все невыполненные с прошлых дней (перенос)."""
+    rows = conn.execute(
+        "SELECT t.*, COALESCE(c.name, c.person_name, t.name) pname FROM game_tasks t "
+        "LEFT JOIN contacts c ON c.id=t.contact_id "
+        "WHERE t.day=? OR t.done_day=? OR (?=? AND t.day<? AND t.done_day IS NULL) "
+        "ORDER BY (t.done_day IS NOT NULL), t.day, t.id",
+        (day, day, day, today, day)).fetchall()
+    return [{"id": r["id"], "day": r["day"], "key": r["key"], "text": r["text"],
+             "contact_id": r["contact_id"], "name": r["pname"], "phone": r["phone"],
+             "done": bool(r["done_day"]), "carried": r["day"] < day and not r["done_day"]}
+            for r in rows]
+
+
+@router.post("/api/game/task")
+def api_task(data: dict = Body(...)) -> JSONResponse:
+    """Добавить (без id), выполнить/вернуть (id + done), изменить действие (id + key)
+    или удалить (id + delete) задачу. Выполнение = отметка действия с этим человеком."""
+    with database.get_conn() as conn:
+        day = data.get("day") or _today(conn)
+        tid = data.get("id")
+        if not tid:
+            text = (data.get("text") or "").strip()
+            if not text:
+                return _err(ValueError("пустая задача"))
+            cid, phone = data.get("contact_id"), data.get("phone")
+            if not cid and phone:
+                cid = _crm_by_phone(conn, phone)
+            conn.execute("INSERT INTO game_tasks (day,key,text,contact_id,name,phone) VALUES (?,?,?,?,?,?)",
+                         (day, data.get("key") or None, text, cid, data.get("name"), phone))
+            return JSONResponse(board(conn, day))
+        t = conn.execute("SELECT * FROM game_tasks WHERE id=?", (int(tid),)).fetchone()
+        if not t:
+            return _err(ValueError("задача не найдена"), 404)
+        if data.get("delete"):
+            if t["event_id"]:
+                conn.execute("DELETE FROM game_events WHERE id=?", (t["event_id"],))
+            conn.execute("DELETE FROM game_tasks WHERE id=?", (t["id"],))
+        elif "key" in data and "done" not in data:
+            conn.execute("UPDATE game_tasks SET key=? WHERE id=?", (data.get("key") or None, t["id"]))
+            if t["event_id"]:
+                conn.execute("UPDATE game_events SET key=? WHERE id=?", (data.get("key"), t["event_id"]))
+        elif data.get("done") and not t["done_day"]:
+            ev = None
+            if t["key"]:
+                ev = conn.execute("INSERT INTO game_events (day,key,contact_id,name,phone) VALUES (?,?,?,?,?)",
+                                  (day, t["key"], t["contact_id"], t["name"], t["phone"])).lastrowid
+            conn.execute("UPDATE game_tasks SET done_day=?, event_id=? WHERE id=?", (day, ev, t["id"]))
+        elif not data.get("done") and t["done_day"]:
+            if t["event_id"]:
+                conn.execute("DELETE FROM game_events WHERE id=?", (t["event_id"],))
+            conn.execute("UPDATE game_tasks SET done_day=NULL, event_id=NULL WHERE id=?", (t["id"],))
+        return JSONResponse(board(conn, day))
+
+
+_gbook = {"at": 0.0, "rows": None, "err": None}
+
+
+def _google_book() -> list:
+    """Адресная книга Google (тот же токен, что у импорта). Держим 30 минут."""
+    if _gbook["rows"] is not None and time.time() - _gbook["at"] < 1800:
+        return _gbook["rows"]
+    from integrations import google_contacts as gc
+    try:
+        rows = gc.read_contacts()
+        _gbook.update(at=time.time(), rows=rows, err=None)
+    except Exception as e:  # noqa: BLE001 — не подключено / протух токен
+        _gbook.update(at=time.time(), rows=[], err=str(e)[:200])
+    return _gbook["rows"]
+
+
+@router.get("/api/game/people")
+def api_people(q: str = "") -> JSONResponse:
+    """Поиск человека для отметки: CRM + Google Контакты. Пусто — последние диалоги."""
+    from integrations.google_contacts import compact, phone_key
+    q = (q or "").strip()
+    out = []
+    with database.get_conn() as conn:
+        if q:
+            like = f"%{q}%"
+            digits = "".join(ch for ch in q if ch.isdigit())
+            rows = conn.execute(
+                "SELECT id, name, person_name, phone, username, city, status FROM contacts "
+                "WHERE deleted_at IS NULL AND (name LIKE ? OR person_name LIKE ? OR username LIKE ? "
+                "OR tg_name LIKE ?" + (" OR phone LIKE ?" if len(digits) >= 4 else "") + ") "
+                "ORDER BY updated_at DESC LIMIT 12",
+                (like, like, like, like) + ((f"%{digits}%",) if len(digits) >= 4 else ())).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT c.id, c.name, c.person_name, c.phone, c.username, c.city, c.status "
+                "FROM contacts c JOIN (SELECT contact_id, MAX(id) mid FROM messages "
+                "GROUP BY contact_id ORDER BY mid DESC LIMIT 12) m ON m.contact_id=c.id "
+                "WHERE c.deleted_at IS NULL ORDER BY m.mid DESC").fetchall()
+        crm_phones = set()
+        for r in rows:
+            crm_phones.add(phone_key(r["phone"] or ""))
+            out.append({"src": "crm", "contact_id": r["id"],
+                        "name": r["name"] or r["person_name"] or r["username"] or f"#{r['id']}",
+                        "sub": " · ".join(x for x in [r["phone"], r["username"] and "@" + r["username"].lstrip("@"),
+                                                     r["city"], r["status"]] if x)})
+    gerr = None
+    if q and len(q) >= 2:
+        book = _google_book()
+        gerr = _gbook["err"]
+        cq = compact(q)
+        dq = "".join(ch for ch in q if ch.isdigit())
+        n = 0
+        for p in book:
+            hay = compact(" ".join([p.get("name") or ""] + (p.get("aliases") or [])))
+            if cq in hay or (len(dq) >= 4 and any(dq in ph for ph in p.get("phones") or [])):
+                ph = (p.get("phones") or [""])[0]
+                if ph and ph in crm_phones:
+                    continue
+                out.append({"src": "google", "name": p.get("name") or ph, "phone": ph,
+                            "sub": " · ".join(x for x in [ph, ", ".join(p.get("groups") or [])] if x)})
+                n += 1
+                if n >= 12:
+                    break
+    return JSONResponse({"items": out, "google_error": gerr})
 
 
 @router.post("/api/game/reflection")
@@ -422,44 +639,48 @@ def _fmt(n) -> str:
     return f"{int(n or 0):,}".replace(",", " ")
 
 
+def _pts(x) -> str:
+    return f"{x:g}".replace(".", ",")
+
+
 def morning_text(b: dict) -> str:
     link = f"{(config.PUBLIC_URL or '').rstrip('/')}/#game"
-    lines = [f"☀️ Игра дня · {b['day']}",
-             f"Серия: {b['streak']} 🔥 · уровень {b['level']['num']} «{b['level']['name']}» · "
-             f"{b['month_points']} очков за месяц"]
+    m, plan = b["money"], b["plan"]
+    lines = [f"Рабочий стол · {b['day']}"]
     p = b.get("prev_reflection")
-    if p:
-        if p.get("better"):
-            lines.append(f"\n📌 Вчера понял: {p['better']}")
-        if p.get("tomorrow"):
-            lines.append(f"🎯 Решил на сегодня: {p['tomorrow']}")
-    m = b["money"]
-    if b["plan"]["money_goal"]:
-        lines.append(f"\n💰 Месяц: {_fmt(m['in'])} из {_fmt(b['plan']['money_goal'])} ₽ "
-                     f"(по графику {_fmt(m['pace'])}). Нужно в день: {_fmt(m['per_day_needed'])} ₽")
-    for g in b["plan"]["goals"]:
-        lines.append(f"  {'✅' if g['got'] >= (g.get('count') or 1) else '⬜'} {g.get('title')} — "
-                     f"{g['got']}/{g.get('count') or 1}")
-    lines.append(f"\nНорма дня ({b['norm']} очков):")
+    if p and p.get("tomorrow"):
+        lines.append(f"\nРешение на сегодня: {p['tomorrow']}")
+    if p and p.get("better"):
+        lines.append(f"Что улучшить: {p['better']}")
+    if plan["money_goal"]:
+        gap = f"отставание {_fmt(m['gap'])} ₽" if m["gap"] > 0 else "по графику"
+        lines.append(f"\nДеньги месяца: {_fmt(m['in'])} из {_fmt(plan['money_goal'])} ₽ ({gap}). "
+                     f"Нужно в день: {_fmt(m['per_day_needed'])} ₽")
+    for g in plan["goals"]:
+        lines.append(f"  {g.get('title')}: {g['got']} из {g.get('count') or 1}")
+    lines.append(f"Дисциплина: {b['closed_days']} из {b['work_days']} дн., серия {b['streak']}")
+    open_tasks = [t for t in b.get("tasks") or [] if not t["done"]]
+    if open_tasks:
+        lines.append("\nЗадачи на сегодня:")
+        for t in open_tasks:
+            lines.append(f"  {t['text']}" + (" (перенос)" if t["carried"] else ""))
+    lines.append(f"\nПлан дня ({_pts(b['norm'])} баллов):")
     for a in b["actions"]:
         if a["daily_target"]:
-            lines.append(f"  • {a['title']} — {a['daily_target']}")
+            lines.append(f"  {a['title']} — {a['daily_target']}")
     lines.append(f"\n{link}")
     return "\n".join(lines)
 
 
 def evening_text(b: dict) -> str:
     link = f"{(config.PUBLIC_URL or '').rstrip('/')}/#game"
-    done = "✅ день закрыт" if b["closed"] else "⏳ норма не добрана"
-    lines = [f"🌙 Итог дня · {b['points']}/{b['norm']} очков · {done}"]
+    done = "день закрыт" if b["closed"] else "норма не выполнена"
+    lines = [f"Итоги дня · {_pts(b['points'])} из {_pts(b['norm'])} баллов · {done}"]
     for a in b["actions"]:
         if a["daily_target"] or a["total"]:
-            lines.append(f"  {'✅' if a['total'] >= a['daily_target'] else '▫️'} {a['title']}: "
-                         f"{a['total']}/{a['daily_target']}")
-    lines += ["", "Заполни рефлексию (2 минуты):",
-              "1. Сколько денег положил в карман?",
-              "2. Что сделал для роста дохода?",
-              "3. Что мог сделать лучше?", link]
+            lines.append(f"  {a['title']}: {a['total']} из {a['daily_target']}")
+    lines += ["", "Заполните итоги дня (2 минуты): деньги на руки, что сделано для роста дохода, "
+              "что улучшить, главное на завтра.", link]
     return "\n".join(lines)
 
 

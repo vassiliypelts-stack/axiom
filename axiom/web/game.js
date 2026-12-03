@@ -173,6 +173,10 @@
   .gm-fr.add{border-bottom:0}.gm-fr.add span{width:43px;flex:none}
   .gm-fr .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;opacity:0}
   .gm-fr:hover .del{opacity:1}
+  .gm-card h3{cursor:grab}
+  .gm-card.gm-dragging{opacity:.35;outline:2px dashed var(--accent);outline-offset:2px}
+  .gm-col{min-height:80px;border-radius:12px;transition:background .15s}
+  .gm-col.gm-dropzone{background:color-mix(in srgb,var(--accent) 6%,transparent)}
   @media (max-width:700px){.gm-tadd{flex-wrap:wrap}.gm-tadd select{width:100%}.gm-ac{left:0}}
   `;
   const esc2 = s => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -333,7 +337,7 @@
 
     v.innerHTML = `<div class="gm">
       <div class="gm-nav"><button data-nav="-1">‹</button><b style="min-width:170px;text-align:center">${dayLabel(b.day)}</b><button data-nav="1" ${isToday ? 'disabled' : ''}>›</button>
-        ${isToday ? '' : '<button data-nav="0">Сегодня</button>'}<span style="flex:1"></span>${status}</div>
+        ${isToday ? '' : '<button data-nav="0">Сегодня</button>'}<span style="flex:1"></span>${localStorage.getItem('gm-layout') ? '<button data-relayout title="вернуть окна на места по умолчанию">Вернуть расстановку</button>' : ''}${status}</div>
 
       <div class="gm-top">
         <div class="gm-tile c-day"><div class="k">Выполнение дня</div><div class="v">${pct}%</div><div class="s">${fmtPts(b.points)} из ${fmtPts(b.norm)} баллов</div>
@@ -418,6 +422,9 @@
     wireTasks(v, b, reload, fail);
     wireFinance(v, b, reload, fail);
     fillPipes(v);
+    arrangeCards(v);
+    const rl = v.querySelector('[data-relayout]');
+    if (rl) rl.onclick = () => { localStorage.removeItem('gm-layout'); render(v, b); };
     const fold = JSON.parse(localStorage.getItem('gm-fold') || '{}');
     const log = v.querySelector('[data-log]');
     if (fold.log) log.classList.add('closed');
@@ -559,6 +566,54 @@
       post('/api/game/task', {day: b.day, id: +x.dataset.tkeyset, key: x.value}).then(reload).catch(fail));
     box.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () =>
       post('/api/game/task', {day: b.day, id: +x.dataset.tdel, delete: true}).then(reload).catch(fail));
+  }
+
+  // Окна можно перетаскивать за заголовок между колонками и внутри колонки.
+  // Расстановка запоминается в браузере: {c:[...], l:[...], r:[...]}.
+  function arrangeCards(v) {
+    const cols = {};
+    v.querySelectorAll('.gm-col').forEach(c => { const k = ['c', 'l', 'r'].find(x => c.classList.contains(x)); if (k) cols[k] = c; });
+    const saved = JSON.parse(localStorage.getItem('gm-layout') || 'null');
+    if (saved) Object.entries(saved).forEach(([k, ids]) => (ids || []).forEach(id => {
+      const card = v.querySelector(`.gm-card[data-card="${id}"]`);
+      if (card && cols[k]) cols[k].appendChild(card);
+    }));
+    const save = () => {
+      const lay = {};
+      Object.entries(cols).forEach(([k, c]) => lay[k] = [...c.querySelectorAll(':scope > .gm-card[data-card]')].map(x => x.dataset.card));
+      localStorage.setItem('gm-layout', JSON.stringify(lay));
+    };
+    let drag = null;
+    v.querySelectorAll('.gm-card[data-card]').forEach(card => {
+      const h = card.querySelector('h3');
+      h.title = 'Перетащите, чтобы переставить окно; клик — свернуть';
+      h.addEventListener('mousedown', e => { if (!e.target.closest('button,input,select,a')) card.draggable = true; });
+      card.addEventListener('dragstart', e => {
+        if (!card.draggable) return;
+        drag = card; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', card.dataset.card);
+        setTimeout(() => card.classList.add('gm-dragging'), 0);
+      });
+      card.addEventListener('dragend', () => {
+        card.draggable = false; card.classList.remove('gm-dragging'); drag = null;
+        v.querySelectorAll('.gm-col').forEach(c => c.classList.remove('gm-dropzone')); save();
+      });
+    });
+    if (!window.__gmUp) {   // отпустили мышь без перетаскивания — снимаем режим, чтобы работало выделение текста
+      window.__gmUp = true;
+      document.addEventListener('mouseup', () => setTimeout(() => document.querySelectorAll('.gm-card[draggable=true]:not(.gm-dragging)').forEach(c => c.draggable = false), 0));
+    }
+    Object.values(cols).forEach(col => {
+      col.addEventListener('dragover', e => {
+        if (!drag) return;
+        e.preventDefault();
+        v.querySelectorAll('.gm-col').forEach(c => c.classList.toggle('gm-dropzone', c === col));
+        const after = [...col.querySelectorAll(':scope > .gm-card:not(.gm-dragging)')]
+          .find(c => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+        if (after) { if (after.previousElementSibling !== drag) col.insertBefore(drag, after); }
+        else if (col.lastElementChild !== drag) col.appendChild(drag);
+      });
+      col.addEventListener('drop', e => e.preventDefault());
+    });
   }
 
   function wireFinance(v, b, reload, fail) {

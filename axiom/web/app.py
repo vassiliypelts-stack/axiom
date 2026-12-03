@@ -47,6 +47,9 @@ from web.google_contacts import router as google_contacts_router
 app.include_router(google_contacts_router)
 from web.content_factory import router as content_factory_router
 app.include_router(content_factory_router)
+# «Игра»: план месяца → норма дня с очками → вечерняя рефлексия (web/game.py).
+from web.game import router as game_router
+app.include_router(game_router)
 # WhatsApp-мост: Node-процессы номеров (whatsapp/index.js) ходят сюда за очередью и
 # с входящими. Пароль пульта им не нужен — пускаем по токену, см. _auth_gate.
 from channels.wa_bridge import router as wa_bridge_router

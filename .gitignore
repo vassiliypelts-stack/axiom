@@ -91,3 +91,12 @@ axiom/data/trend_thumbs/
 # Бэкапы сервера (база с сессиями/2FA, ключи WhatsApp, .env с токенами).
 # Лежат в папке проекта на Google Drive — в git им делать нечего.
 Бэкапы сервера/
+
+# АльфияZ (голосовой обзвон): закрытый ключ https-сертификата и записи/расшифровки разговоров — секреты и персданные
+АльфияZ/voice-agent/.cert/
+АльфияZ/voice-agent/calls/
+АльфияZ/.claude/
+АльфияZ/voice-agent/samples/
+
+# голосовые сообщения (модуль voice/notes.py) — генерируются на сервере
+axiom/data/voice_notes/

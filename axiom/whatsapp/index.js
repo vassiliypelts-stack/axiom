@@ -20,10 +20,27 @@
  */
 import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from "@whiskeysockets/baileys";
 import qrcode from "qrcode-terminal";
+import { createRequire } from "module";
 import pino from "pino";
 import { onGroupBatch } from "./group_archive.mjs";
 
 const makeWASocket = baileys.default || baileys;
+
+// QR картинкой для пульта: кодировщик берём из уже установленного qrcode-terminal
+// (новых npm-пакетов на сервер не ставим — пульт ставит node_modules только раз).
+const require = createRequire(import.meta.url);
+const QRCodeLib = require("qrcode-terminal/vendor/QRCode");
+const QR_L = require("qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel").L;
+function qrSvg(text) {
+  const q = new QRCodeLib(-1, QR_L);
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount(), m = 4; // m — белая рамка в модулях
+  let path = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) path += `M${c + m} ${r + m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" shape-rendering="crispEdges">` +
+    `<rect width="100%" height="100%" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+}
 
 const BRIDGE = process.env.AXIOM_BRIDGE || "http://127.0.0.1:8000";
 // Токен доступа к /wa/* пульта: пульт сам запускает этот процесс и кладёт его в env.
@@ -122,11 +139,32 @@ async function fetchVoice(sock, m, audio, jid, phone) {
   }
 }
 
+/** Голосовое (модуль voice/notes.py): часть вида «[[voice:<файл>.ogg]] текст».
+ *  Пульт уже озвучил текст — забираем Ogg/Opus и шлём как «родное» голосовое (ptt),
+ *  перед этим «записывает аудио…» примерно столько, сколько длится фраза. */
+const VOICE_RE = /^\[\[voice:([\w-]+\.ogg)\]\]\s*([\s\S]*)$/;
+async function sendVoice(sock, jid, name, text) {
+  const r = await fetch(`${BRIDGE}/wa/voice/${name}`, { headers: { "x-axiom-wa": WA_TOKEN } });
+  if (!r.ok) throw new Error(`голосовое ${name}: пульт ответил ${r.status}`);
+  const audio = Buffer.from(await r.arrayBuffer());
+  const seconds = Math.max(2, Math.round((text || "").length / 14));
+  await sock.sendPresenceUpdate("recording", jid);
+  await sleep(Math.min(seconds * 1000, MAX_TYPING_MS));
+  await sock.sendPresenceUpdate("paused", jid);
+  await sock.sendMessage(jid, { audio, mimetype: "audio/ogg; codecs=opus", ptt: true, seconds });
+}
+
 /** Отправляет части как живой человек: «печатает…», паузы ∝ длине, паузы между. */
 async function sendParts(sock, jid, parts) {
   const clean = (parts || []).map((p) => (p || "").trim()).filter(Boolean);
   for (let i = 0; i < clean.length; i++) {
     const part = clean[i];
+    const voice = part.match(VOICE_RE);
+    if (voice) {
+      await sendVoice(sock, jid, voice[1], voice[2]);
+      if (i < clean.length - 1) await sleep(rnd(...PART_PAUSE));
+      continue;
+    }
     const typing = Math.min((part.length / rnd(...TYPING_CPS)) * 1000, MAX_TYPING_MS);
     await sock.sendPresenceUpdate("composing", jid);
     await sleep(Math.max(1200, typing));
@@ -460,7 +498,9 @@ async function start() {
     const { connection, lastDisconnect, qr } = u;
     if (qr && !usePair) {
       console.log("\nОтсканируй QR в WhatsApp → Связанные устройства → Привязать устройство:\n");
-      qrcode.generate(qr, { small: true });
+      if (!ACCOUNT_ID) qrcode.generate(qr, { small: true });
+      // Пульт ловит эту строку и показывает QR картинкой (обновляется каждые ~20 с).
+      console.log("QRSVG: " + Buffer.from(qrSvg(qr)).toString("base64"));
     }
     if (connection === "open") {
       console.log(`\n[AXIOM WhatsApp] подключён как ${sock.user?.id || "?"}`);
@@ -485,6 +525,11 @@ async function start() {
       clearInterval(outboxTimer);
       outboxTimer = null;
       const code = lastDisconnect?.error?.output?.statusCode;
+      // Подробности отказа (для 401 особенно): по ним видно, номер это, сессия или IP.
+      if (code && code !== DisconnectReason.restartRequired) {
+        const err = lastDisconnect?.error;
+        console.log(`[conn] причина: ${err?.message || "?"} ${JSON.stringify(err?.data || err?.output?.payload || {}).slice(0, 300)}`);
+      }
       const loggedOut = code === DisconnectReason.loggedOut;
       const replaced = code === DisconnectReason.connectionReplaced; // 440
       if (replaced) {
@@ -493,8 +538,16 @@ async function start() {
         await postStatus("replaced", null, "440");
         process.exit(0);
       }
-      console.log(`[conn] закрыт (code=${code}). ${loggedOut ? "Вышли из аккаунта — удали папку auth_* и залогинься заново." : "Переподключаюсь…"}`);
+      console.log(`[conn] закрыт (code=${code}). ${loggedOut ? "Сессия отозвана WhatsApp (вышли из аккаунта)." : "Переподключаюсь…"}`);
       if (loggedOut) {
+        // Сессию сняли с телефона (или WhatsApp её отозвал) — она мертва навсегда.
+        // Стираем папку сразу: иначе следующая привязка снова поднимет её и упрётся в тот же 401.
+        try {
+          (await import("fs")).rmSync(AUTH_DIR, { recursive: true, force: true });
+          console.log(`[conn] мёртвая сессия ${AUTH_DIR} удалена — можно привязывать заново (код или QR).`);
+        } catch (e) {
+          console.error(`[conn] не смог удалить ${AUTH_DIR}: ${e.message}`);
+        }
         await postStatus("logged_out", null, String(code));
         process.exit(0);
       }

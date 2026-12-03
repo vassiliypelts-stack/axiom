@@ -3268,16 +3268,41 @@ function showWaLinkDialog(accId,phone,label){
   modal.innerHTML=`<div style="background:var(--bg);border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,0.3);max-width:440px;width:92%;padding:20px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <b style="font-size:16px">📲 Привязать WhatsApp</b><button class="wl-close">✕</button></div>
-    <div class="sub" style="margin-bottom:14px">${esc(label||"")} · ${esc(phone||"")}<br>Сервер выдаст 8-значный код, его вводишь на телефоне с этим номером.</div>
-    <button class="primary" id="wl-get" style="width:100%;padding:10px">Получить код</button>
+    <div class="sub" style="margin-bottom:14px">${esc(label||"")} · ${esc(phone||"")}<br>Два способа: QR — сканируешь камерой WhatsApp; код — 8 цифр вводишь на телефоне с этим номером.</div>
+    <div style="display:flex;gap:8px">
+      <button class="primary" id="wl-qr" style="flex:1;padding:10px">Показать QR</button>
+      <button id="wl-get" style="flex:1;padding:10px">Получить код</button>
+    </div>
+    <div id="wl-qrbox" style="display:none;margin-top:14px;text-align:center">
+      <img id="wl-qrimg" alt="QR" style="width:260px;height:260px;image-rendering:pixelated;background:#fff;border-radius:8px">
+      <div class="sub" style="margin-top:6px">WhatsApp → Настройки → Связанные устройства → Привязать устройство → наведи камеру. QR обновляется сам.</div>
+    </div>
     <div id="wl-code" style="display:none;margin-top:14px;font-size:28px;font-weight:800;letter-spacing:4px;text-align:center;user-select:all"></div>
     <div id="wl-msg" style="margin-top:12px;font-size:13px;white-space:pre-wrap"></div>
   </div>`;
   document.body.appendChild(modal);
   const $m=s=>modal.querySelector(s);
-  const close=()=>{modal.remove();route();};
+  let qrTimer=null;
+  const close=()=>{clearInterval(qrTimer);modal.remove();route();};
   $m(".wl-close").onclick=close;modal.onclick=e=>{if(e.target===modal)close();};
+  const showQr=b64=>{$m("#wl-qrbox").style.display="block";$m("#wl-qrimg").src="data:image/svg+xml;base64,"+b64;};
+  $m("#wl-qr").onclick=async()=>{
+    const b=$m("#wl-qr"),m=$m("#wl-msg");clearInterval(qrTimer);
+    b.disabled=true;b.textContent="готовлю QR… (до 40 сек)";m.textContent="";$m("#wl-code").style.display="none";
+    const r=await api(`/api/account/${accId}/wa_qr`,{method:"POST"});
+    b.disabled=false;b.textContent="Новый QR";
+    if(r.ok&&r.already){m.textContent="✅ "+(r.hint||"уже привязан");return;}
+    if(!(r.ok&&r.qr)){m.textContent="⚠ "+(r.error||"не получилось")+(r.output?"\n"+r.output:"");return;}
+    showQr(r.qr);m.textContent="жду сканирования…";
+    qrTimer=setInterval(async()=>{
+      const s=await api(`/api/account/${accId}/wa_qr`);
+      if(s.connected){clearInterval(qrTimer);$m("#wl-qrbox").style.display="none";m.textContent="✅ WhatsApp привязан! Статус «WA ✓» появится через несколько секунд.";return;}
+      if(s.qr)showQr(s.qr);
+      if(!s.running){clearInterval(qrTimer);m.textContent="⚠ процесс остановился — нажми «Новый QR»."+(s.closed?"\n"+s.closed:"");}
+    },3000);
+  };
   $m("#wl-get").onclick=async()=>{
+    clearInterval(qrTimer);$m("#wl-qrbox").style.display="none";
     const b=$m("#wl-get"),m=$m("#wl-msg");b.disabled=true;b.textContent="запрашиваю код… (до 45 сек)";m.textContent="";
     const r=await api(`/api/account/${accId}/wa_login`,{method:"POST"});
     b.disabled=false;b.textContent="Получить новый код";

@@ -2171,13 +2171,86 @@ def wa_toggle(payload: dict = Body(...)) -> JSONResponse:
 
 
 
+def _wa_qr_state(acc_id: int) -> dict:
+    """Последний QR из вывода процесса номера + подключился ли он уже."""
+    qr, connected, closed = None, False, None
+    for ln in list(_WA_LOG.get(acc_id, [])):
+        if ln.startswith("QRSVG: "):
+            qr = ln[7:].strip()
+        elif "подключён как" in ln:
+            connected = True
+        elif "[conn] закрыт" in ln:
+            closed = ln.strip()
+    return {"qr": qr, "connected": connected, "closed": closed,
+            "running": _wa_alive(acc_id)}
+
+
+@app.post("/api/account/{acc_id}/wa_qr")
+def account_wa_qr_start(acc_id: int) -> JSONResponse:
+    """Привязка WhatsApp по QR: запускаем процесс номера без --pair и ждём первый QR.
+    Дальше страница опрашивает GET /wa_qr — QR обновляется каждые ~20 секунд."""
+    import shutil
+    import time
+    database.init_db()
+    with database.get_conn() as conn:
+        ph = conn.execute("SELECT phone FROM accounts WHERE id=?", (acc_id,)).fetchone()
+    digits = _wa_digits(ph["phone"] if ph else "")
+    if digits and not _wa_has_session(digits):
+        _wa_stop(acc_id)
+        shutil.rmtree(WA_DIR / f"auth_{digits}", ignore_errors=True)
+    for attempt in range(2):
+        try:
+            _wa_spawn(acc_id, pair=False)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": str(e)}, status_code=400)
+        with database.get_conn() as conn:
+            conn.execute("UPDATE accounts SET wa_state='pairing', wa_state_at=datetime('now') "
+                         "WHERE id=?", (acc_id,))
+        deadline = time.time() + 40
+        while time.time() < deadline:
+            st = _wa_qr_state(acc_id)
+            if st["qr"] or st["connected"] or not st["running"]:
+                break
+            time.sleep(0.5)
+        st = _wa_qr_state(acc_id)
+        if st["connected"]:
+            return JSONResponse({"ok": True, "already": True,
+                                 "hint": "Номер уже привязан — QR не нужен."})
+        if st["qr"]:
+            return JSONResponse({"ok": True, **st})
+        # 401 на старте: процесс сам стёр мёртвую сессию — пробуем ещё раз начисто.
+        if attempt == 0 and st["closed"] and "code=401" in st["closed"]:
+            continue
+        break
+    _wa_stop(acc_id)
+    return JSONResponse({"ok": False, "error": "не удалось получить QR (см. лог)",
+                         "output": "".join(_WA_LOG.get(acc_id, [])[-20:])})
+
+
+@app.get("/api/account/{acc_id}/wa_qr")
+def account_wa_qr_poll(acc_id: int) -> JSONResponse:
+    return JSONResponse(_wa_qr_state(acc_id))
+
+
 @app.post("/api/account/{acc_id}/wa_login")
 def account_wa_login(acc_id: int) -> JSONResponse:
     """Подключить WhatsApp по коду привязки: запускает Node-процесс номера в режиме
     привязки и возвращает 8-значный код. Код вводишь на телефоне: WhatsApp →
     Связанные устройства → Привязать → по номеру телефона. После привязки этот же
     процесс остаётся работать (слушает входящие, берёт очередь) — супервизор его
-    не дублирует."""
+    не дублирует.
+
+    Если старая сессия номера мертва (сняли привязку с телефона), Node получает 401,
+    сам стирает её и выходит — тогда пробуем второй раз уже начисто."""
+    for attempt in range(2):
+        resp = _wa_login_once(acc_id)
+        body = json.loads(resp.body)
+        if body.get("ok") or attempt or "code=401" not in (body.get("output") or ""):
+            return resp
+    return resp
+
+
+def _wa_login_once(acc_id: int) -> JSONResponse:
     import re
     import shutil
     import time

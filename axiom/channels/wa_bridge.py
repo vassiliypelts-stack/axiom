@@ -29,13 +29,14 @@ import argparse
 import json
 
 from fastapi import APIRouter, FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 import config
 from agent.agent import generate_reply, owner_books_call
 from db import database
 from integrations import meetings
+from voice import notes as voice_notes
 # Переиспользуем чистые хелперы телеграм-канала (без Telethon-специфики):
 from channels.telegram import (
     _contact_dict,
@@ -177,11 +178,26 @@ def wa_outbox(account_id: int) -> JSONResponse:
                     continue
                 if not database.outreach_allowed(camp, database.contact_tz(r)):
                     continue      # по часам этого человека сейчас не рабочее время
+            parts = json.loads(r["parts"] or "[]")
+            # Части с меткой [[voice]] озвучиваем сейчас (голос ElevenLabs) — Node
+            # отправит их «родным» голосовым. Не вышло — строку в failed, не зависаем.
+            if any(voice_notes.is_voice(p) for p in parts):
+                try:
+                    parts = voice_notes.prepare_parts(parts)
+                except Exception as e:  # noqa: BLE001
+                    conn.execute("UPDATE wa_outbox SET status='failed', error=? WHERE id=?",
+                                 (f"голосовое: {e}"[:300], r["id"]))
+                    database.add_event(conn, "wa_send_fail", "⚠️ WhatsApp: голосовое не собрано",
+                                       str(e)[:200], level="warn", contact_id=r["contact_id"],
+                                       campaign_id=r["campaign_id"], account_id=account_id)
+                    continue
+                conn.execute("UPDATE wa_outbox SET parts=? WHERE id=?",
+                             (json.dumps(parts, ensure_ascii=False), r["id"]))
             conn.execute("UPDATE wa_outbox SET status='sending', taken_at=datetime('now') "
                          "WHERE id=?", (r["id"],))
             return JSONResponse({"item": {
                 "id": r["id"], "phone": r["phone"], "contact_id": r["contact_id"],
-                "parts": json.loads(r["parts"] or "[]"), "fast": bool(r["is_test"]),
+                "parts": parts, "fast": bool(r["is_test"]),
             }})
     return JSONResponse({"item": None})
 
@@ -200,7 +216,7 @@ def wa_outbox_done(d: OutboxDone) -> JSONResponse:
                          "error=NULL WHERE id=?", (d.id,))
             if d.jid:
                 database.set_wa_jid(conn, contact_id, d.jid)
-            text = "\n".join(json.loads(r["parts"] or "[]"))
+            text = "\n".join(voice_notes.spoken_text(p) for p in json.loads(r["parts"] or "[]"))
             database.add_message(conn, contact_id, "out", text, account_id=acc_id,
                                  channel="whatsapp")
             database.set_status(conn, contact_id, "messaged")
@@ -222,6 +238,15 @@ def wa_outbox_done(d: OutboxDone) -> JSONResponse:
                                (d.error or "")[:200], level="warn", contact_id=contact_id,
                                campaign_id=cid, account_id=acc_id)
     return JSONResponse({"ok": True})
+
+
+@router.get("/wa/voice/{name}")
+def wa_voice(name: str):
+    """Файл голосового для Node (Ogg/Opus). Только из data/voice_notes."""
+    path = voice_notes.note_path(name)
+    if not path:
+        return JSONResponse({"error": "нет такого голосового"}, status_code=404)
+    return FileResponse(path, media_type="audio/ogg")
 
 
 # ─────────────────────────── входящие и ответы ───────────────────────────

@@ -964,6 +964,9 @@ async def notify_sending_resumed(campaign_id: int) -> None:
 
 
 CRITICAL_FLAG = "critical_notified"
+# Куда слать тревоги сторожей (см. notify_critical). Пусто в настройке → 988.
+CRITICAL_TARGET_SETTING = "notify_critical_target"
+CRITICAL_TARGET_DEFAULT = "@neiro_0001"   # +79881678180, родной номер 988
 
 # Сколько держать «тихо» после уведомления об одной и той же беде. Сторожа тикают
 # каждые 15 минут, и без паузы «кампания встала» прилетало бы 96 раз в сутки —
@@ -991,6 +994,13 @@ async def notify_critical(key: str, title: str, body: str = "",
         import time as _t
         with database.get_conn() as conn:
             sender_id, target = _owner_route(conn, campaign_id)
+            # Тревоги сторожей — на ОДИН номер. 03.12.2026 Василий: «пишет на все
+            # аккаунты — 70…, 913… и 988…, а нужно только на 988». Общий список
+            # получателей (notify_owner_target) нарочно с запасом — для встреч и лидов,
+            # где промах стоит живой встречи; а «агент не ответил» / «кампания встала»
+            # втройне — просто шум. Своя настройка, по умолчанию 988 (@neiro_0001).
+            target = (database.get_setting(conn, CRITICAL_TARGET_SETTING, "") or "").strip() \
+                or CRITICAL_TARGET_DEFAULT
             if not sender_id or not target:
                 return False
             flag = f"{CRITICAL_FLAG}:{key}"

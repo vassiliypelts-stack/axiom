@@ -660,13 +660,39 @@ def check_stuck_replies(conn, now: datetime | None = None,
     fired = 0
     # Копим уведомления, а шлём их ПОСЛЕ закрытия conn: см. ниже про lock.
     alarms = [] if alarms is None else alarms
+    # ТОЛЬКО диалоги, которые ведёт агент РАБОТАЮЩЕЙ кампании. 03.12.2026 Василий:
+    # «агент пишет мне, даже когда я лично общаюсь — это лишнее». Раньше сторож брал
+    # всех в статусе messaged/in_dialog, и в тревоги сыпались личные переписки на
+    # родных номерах (acc_role='own': 70…, 913…, 988…) — например, контакт из старой
+    # приостановленной кампании, с которым Василий теперь говорит сам. Там агент
+    # молчит НАМЕРЕННО, и тревога — шум.
+    # Правило: контакт числится в кампании со статусом 'running', и последнее
+    # входящее пришло не на родной номер — разве что этот родной номер и есть тот,
+    # с которого кампания писала этому контакту.
+    camp_accs: dict[int, set] = {}
+    for r in conn.execute(
+        "SELECT cc.contact_id, cc.account_id FROM campaign_contacts cc "
+        "JOIN campaigns cm ON cm.id = cc.campaign_id "
+        "WHERE cm.status = 'running' AND COALESCE(cm.archived, 0) = 0"
+    ).fetchall():
+        camp_accs.setdefault(r["contact_id"], set()).add(r["account_id"])
+    own_ids = {r["id"] for r in conn.execute(
+        "SELECT id FROM accounts WHERE COALESCE(acc_role,'')='own'").fetchall()}
     contacts = conn.execute(
         f"SELECT id, name FROM contacts WHERE status IN {ACTIVE_STATUSES}"
     ).fetchall()
     for c in contacts:
+        if c["id"] not in camp_accs:
+            continue  # не в работающей кампании — агент этот диалог не ведёт
         history = database.get_history(conn, c["id"])
         if not history or history[-1]["direction"] != "in":
             continue  # ждём не мы — либо диалога нет, либо последний ход наш
+        last_in = conn.execute(
+            "SELECT account_id FROM messages WHERE contact_id=? AND direction='in' "
+            "ORDER BY id DESC LIMIT 1", (c["id"],)).fetchone()
+        in_acc = last_in["account_id"] if last_in else None
+        if in_acc in own_ids and in_acc not in camp_accs[c["id"]]:
+            continue  # написал на родной номер мимо кампании — это личная переписка
         last_ts = history[-1]["ts"]
         last_dt = _parse_dt(last_ts)
         if not last_dt or (now - last_dt).total_seconds() / 3600 < STUCK_REPLY_HOURS:

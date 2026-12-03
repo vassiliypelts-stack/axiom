@@ -25,7 +25,12 @@
   .gm-card.collapsed>:not(h3){display:none!important}
   .gm-card[data-card=tasks]{--c:var(--c-day);border-color:color-mix(in srgb,var(--c-day) 35%,var(--border))}
   .gm-card[data-card=day]{--c:var(--c-day)}.gm-card[data-card=month]{--c:var(--c-money)}
-  .gm-card[data-card=funnel]{--c:var(--c-deal)}.gm-card[data-card=cal]{--c:var(--c-disc)}.gm-card[data-card=refl]{--c:var(--c-deal)}
+  .gm-card[data-card=funnel]{--c:var(--c-deal)}.gm-card[data-card=pipes]{--c:var(--c-deal)}
+  .gm-pipe+.gm-pipe{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+  .gm-pipehd{display:flex;align-items:baseline;gap:8px;justify-content:space-between;cursor:pointer;margin-bottom:2px}
+  .gm-pipehd:hover b{text-decoration:underline}
+  .gm-pipe .gm-tbl td{padding:5px 8px}
+  .gm-pw td:first-child{color:var(--red,#c0392b)}.gm-pw .gm-bar>i{background:var(--red,#c0392b)!important}.gm-card[data-card=cal]{--c:var(--c-disc)}.gm-card[data-card=refl]{--c:var(--c-deal)}
   .gm-card h3 .sp{flex:1}
   .gm-cols{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.9fr) minmax(260px,1fr);grid-template-areas:"l c r";gap:14px;align-items:start}
   .gm-col{display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -167,6 +172,35 @@
     render(v, b);
   }
 
+  // Воронки проектов (сделки CRM по этапам + конверсия) — отдельным запросом, чтобы
+  // медленная выборка сделок не тормозила сам рабочий стол.
+  function fillPipes(v) {
+    const box = v.querySelector('[data-pipes]');
+    if (!box) return;
+    fetch('/api/crm/funnels').then(r => r.json()).then(d => {
+      if (d.error) throw new Error(d.error);
+      const fs = (d.funnels || []).filter(f => f.total || f.name !== 'Общая');
+      if (!fs.length) { box.innerHTML = '<div class="gm-hint">Сделок пока нет.</div>'; return; }
+      box.innerHTML = fs.map(f => {
+        const top = f.steps.length ? f.steps[0].reached : 0;
+        // узкое место — самый низкий переход среди шагов, где вообще было с чего переходить
+        let worst = -1, wv = 101;
+        f.steps.forEach((s, i) => { if (i && s.conv !== null && f.steps[i - 1].reached >= 3 && s.conv < wv) { wv = s.conv; worst = i; } });
+        const rows = f.steps.map((s, i) => `<tr class="${i === worst ? 'gm-pw' : ''}" title="сейчас на этапе: ${s.now}">
+            <td>${esc2(s.label)}<div class="gm-bar" style="margin-top:4px;height:5px"><i style="width:${top ? Math.max(2, s.reached / top * 100) : 0}%;background:var(--c-deal)"></i></div></td>
+            <td class="num"><b>${s.reached}</b></td>
+            <td class="num gm-hint">${s.conv === null ? '' : s.conv + '%'}</td></tr>`).join('');
+        return `<div class="gm-pipe"><div class="gm-pipehd" data-pipe="${f.id}" title="открыть воронку в CRM"><b>${esc2(f.name)}</b>
+            <span class="gm-hint">${f.total} сделок${f.out ? ` · выбыло ${f.out}` : ''}</span></div>
+          <table class="gm-tbl"><tbody>${rows || '<tr><td class="gm-hint">этапы не заданы</td></tr>'}</tbody></table></div>`;
+      }).join('') + '<div class="gm-hint" style="margin-top:6px">Число — сколько сделок дошли до этапа · % — переход с предыдущего · красным — узкое место</div>';
+      box.querySelectorAll('[data-pipe]').forEach(x => x.onclick = () => {
+        try { PIPELINE_SEL = +x.dataset.pipe; } catch (e) { /* пульт без доски сделок */ }
+        location.hash = 'deals';
+      });
+    }).catch(e => { box.innerHTML = `<div class="gm-hint">Воронки не загрузились: ${esc2(e.message)}</div>`; });
+  }
+
   function render(v, b) {
     DAY = b.day;
     const isToday = b.day === b.today;
@@ -292,6 +326,7 @@
           <div class="gm-card" data-card="month"><h3>План месяца <span class="gm-hint" style="font-weight:400">${new Date(b.month + '-01T12:00:00').toLocaleDateString('ru-RU', {month:'long'})}</span><span class="sp"></span><button data-edit-plan>Изменить</button></h3>
             ${goals}${plan.note ? `<div class="gm-hint" style="margin-top:8px">${esc2(plan.note)}</div>` : ''}<div data-plan-ed></div></div>
           <div class="gm-card" data-card="funnel"><h3>Воронка месяца</h3>${funnel}<div class="gm-hint" style="margin-top:6px">% — переход с предыдущего шага</div></div>
+          <div class="gm-card" data-card="pipes"><h3>Воронки проектов</h3><div data-pipes><div class="gm-hint">загружаю…</div></div></div>
         </div>
         <div class="gm-col r">
           <div class="gm-card" data-card="cal"><h3>Дни месяца</h3>${cal}
@@ -332,6 +367,7 @@
       post('/api/game/reflection', {...f, day: b.day}).then(reload).catch(fail);
     };
     wireTasks(v, b, reload, fail);
+    fillPipes(v);
     const fold = JSON.parse(localStorage.getItem('gm-fold') || '{}');
     const log = v.querySelector('[data-log]');
     if (fold.log) log.classList.add('closed');

@@ -226,6 +226,9 @@ _EXTRA_CAMPAIGN_COLS = {
     "start_accounts_count": "INTEGER",
     "start_account_ids": "TEXT",
     "project_id": "INTEGER",   # к какому проекту относится кампания
+    # В какую воронку CRM ложатся сделки кампании. Без неё всё падало в «Общую»:
+    # к 03.12.2026 там лежали 427 сделок ГГКрыма вперемешку с остальными.
+    "pipeline_id": "INTEGER",
     "kp_file": "TEXT",         # имя прикреплённого файла КП (data/kp/...), агент шлёт файлом
     # ГОЛОСОВЫЕ ЗАГОТОВКИ. voice_after_reply — на каком по счёту ОТВЕТЕ человека
     # уходит голосовое: 1 — сразу после первой его реплики, 2 — после второй и т.д.
@@ -895,6 +898,27 @@ def get_default_pipeline_id(conn: sqlite3.Connection) -> int | None:
     return row["id"] if row else None
 
 
+def pipeline_for_contact(conn: sqlite3.Connection, contact_id: int) -> int | None:
+    """Воронка для новой сделки контакта: воронка его последней кампании → воронка
+    проекта этой кампании → воронка, куда контакт перенесли руками → дефолтная."""
+    row = conn.execute(
+        "SELECT COALESCE(cp.pipeline_id, (SELECT p.id FROM pipelines p "
+        "  WHERE p.project_id=cp.project_id ORDER BY p.id LIMIT 1)) pid "
+        "FROM campaigns cp WHERE cp.id = COALESCE("
+        "  (SELECT cc.campaign_id FROM campaign_contacts cc WHERE cc.contact_id=? "
+        "   ORDER BY cc.sent_at DESC LIMIT 1), "
+        "  (SELECT outreach_campaign_id FROM contacts WHERE id=?))",
+        (contact_id, contact_id),
+    ).fetchone()
+    pid = row["pid"] if row else None
+    if not pid:
+        own = conn.execute("SELECT pipeline_id FROM contacts WHERE id=?", (contact_id,)).fetchone()
+        pid = own["pipeline_id"] if own else None
+    if pid and conn.execute("SELECT 1 FROM pipelines WHERE id=?", (pid,)).fetchone():
+        return pid
+    return get_default_pipeline_id(conn)
+
+
 def _extract(pattern: str, text: str | None) -> str | None:
     import re
     if not text:
@@ -942,8 +966,8 @@ def _migrate_companies(conn: sqlite3.Connection) -> None:
 
 def _migrate_deals(conn: sqlite3.Connection) -> None:
     """Одноразово: для «лидов с интересом» (статус не new) создаём Сделку в воронке.
-    Холодная база (new) остаётся справочником — сделка появляется при работе."""
-    pid = get_default_pipeline_id(conn)
+    Холодная база (new) остаётся справочником — сделка появляется при работе.
+    Воронка — по кампании контакта (pipeline_for_contact), а не всегда дефолтная."""
     rows = conn.execute(
         "SELECT c.id, c.status, c.company_id, COALESCE(co.name, c.agency, c.name) AS title, "
         "co.company_type FROM contacts c LEFT JOIN companies co ON co.id=c.company_id "
@@ -959,7 +983,8 @@ def _migrate_deals(conn: sqlite3.Connection) -> None:
             "(SELECT cp.product FROM campaign_contacts cc JOIN campaigns cp "
             " ON cp.id=cc.campaign_id WHERE cc.contact_id=? ORDER BY cc.sent_at DESC LIMIT 1), "
             "datetime('now'), datetime('now'))",
-            (r["id"], r["company_id"], pid, r["status"], r["title"], r["id"]),
+            (r["id"], r["company_id"], pipeline_for_contact(conn, r["id"]), r["status"],
+             r["title"], r["id"]),
         )
 
 
@@ -1551,9 +1576,10 @@ def record_meeting(
         )
     else:
         conn.execute(
-            "INSERT INTO deals (contact_id, stage, meeting_at, notes, zoom_link, calendar_event_id) "
-            "VALUES (?, 'meeting_set', ?, ?, ?, ?)",
-            (contact_id, meeting_at, notes, zoom_link, calendar_event_id),
+            "INSERT INTO deals (contact_id, pipeline_id, stage, meeting_at, notes, zoom_link, "
+            "calendar_event_id) VALUES (?, ?, 'meeting_set', ?, ?, ?, ?)",
+            (contact_id, pipeline_for_contact(conn, contact_id), meeting_at, notes, zoom_link,
+             calendar_event_id),
         )
     set_status(conn, contact_id, "meeting_set")
 

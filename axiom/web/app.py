@@ -5331,7 +5331,7 @@ def contact_to_deal(contact_id: int, payload: dict = Body(default={})) -> JSONRe
         if ex:
             return JSONResponse({"ok": True, "deal_id": ex["id"], "existing": True})
         title = (payload.get("title") or c["person_name"] or c["name"] or c["agency"] or f"Лид #{contact_id}").strip()
-        pid = (payload or {}).get("pipeline_id") or database.get_default_pipeline_id(conn)
+        pid = (payload or {}).get("pipeline_id") or database.pipeline_for_contact(conn, contact_id)
         cur = conn.execute(
             "INSERT INTO deals (contact_id, company_id, pipeline_id, stage, title, created_at, updated_at) "
             "VALUES (?,?,?,?,?, datetime('now'), datetime('now'))",
@@ -5514,6 +5514,52 @@ def enrich_tg_batch(payload: dict = Body(default={})) -> JSONResponse:
     _spawn("channels.enrich_tg", *args)
     return JSONResponse({"ok": True, "limit": limit,
                          "message": "запущено обогащение из Telegram в фоне"})
+
+
+_FUNNEL_SIDE = {"lost", "stop", "refused", "nurture"}   # не шаги вперёд, а выходы
+_FUNNEL_ORDER = ["ГГКрым", "ИИ100Вайб", "ИИ-Прорыв", "ГПкооп", "Общая"]
+
+
+@app.get("/api/crm/funnels")
+def crm_funnels() -> JSONResponse:
+    """Сводка воронок CRM для «Рабочего стола»: сделки по этапам + конверсия.
+
+    Воронка считается накопительно: сделка на «Встреча назначена» уже прошла
+    «Написано» и «В диалоге», поэтому reached шага = все, кто сейчас на нём или
+    дальше по основному пути. Конверсия шага = reached / reached предыдущего.
+    Отказ/стоп/прогрев — не шаги, а выходы: показываем отдельно."""
+    with database.get_conn() as conn:
+        pipes = conn.execute("SELECT id, name, product, stages FROM pipelines").fetchall()
+        default_id = database.get_default_pipeline_id(conn)
+        counts: dict[int, dict[str, int]] = {}
+        for r in conn.execute(
+                "SELECT COALESCE(pipeline_id, ?) pid, stage, COUNT(*) n FROM deals "
+                "WHERE COALESCE(archived,0)=0 GROUP BY pid, stage", (default_id,)):
+            counts.setdefault(r["pid"], {})[r["stage"] or "new"] = r["n"]
+    out = []
+    for p in pipes:
+        try:
+            stages = json.loads(p["stages"] or "[]")
+        except Exception:  # noqa: BLE001
+            stages = []
+        c = counts.get(p["id"], {})
+        main = [s for s in stages if s.get("key") not in _FUNNEL_SIDE]
+        keys = [s["key"] for s in main]
+        steps, reached = [], 0
+        for i in range(len(main) - 1, -1, -1):          # с конца: накопительно
+            reached += c.get(keys[i], 0)
+            steps.append({"key": keys[i], "label": main[i].get("label") or keys[i],
+                          "now": c.get(keys[i], 0), "reached": reached})
+        steps.reverse()
+        for i, s in enumerate(steps):
+            prev = steps[i - 1]["reached"] if i else 0
+            s["conv"] = round(s["reached"] / prev * 100) if i and prev else None
+        side_n = sum(n for k, n in c.items() if k not in keys)
+        out.append({"id": p["id"], "name": p["name"], "product": p["product"],
+                    "total": sum(c.values()), "steps": steps, "out": side_n})
+    rank = {n: i for i, n in enumerate(_FUNNEL_ORDER)}
+    out.sort(key=lambda f: (rank.get(f["name"], len(rank)), f["name"]))
+    return JSONResponse({"funnels": out})
 
 
 @app.get("/api/enrich_tg/auto")

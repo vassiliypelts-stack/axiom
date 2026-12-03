@@ -167,10 +167,14 @@
   .gm-fr.top .star{color:var(--c-disc)}
   .gm-fr.top .ti{font-weight:700}
   .gm-fr input.ti,.gm-fr input.am{border:1px solid transparent;background:transparent;padding:3px 4px;font-size:13px;border-radius:5px;min-width:0}
-  .gm-fr input.ti{flex:1}.gm-fr input.am{width:82px;text-align:right;font-variant-numeric:tabular-nums}
+  .gm-fr input.ti{flex:1 1 0;width:0;max-width:none}.gm-fr input.am{width:82px;text-align:right;font-variant-numeric:tabular-nums}
   .gm-fr input.ti:hover,.gm-fr input.am:hover,.gm-fr input:focus{border-color:var(--border);background:var(--panel)}
   .gm-fr.paid input.ti,.gm-fr.paid input.am{text-decoration:line-through;color:var(--muted)}
-  .gm-fr.add{border-bottom:0}.gm-fr.add span{width:43px;flex:none}
+  .gm-fr.add{border-bottom:0}.gm-fr.add span{width:57px;flex:none}
+  .gm-fr .grip{cursor:grab;color:var(--muted);font-size:11px;letter-spacing:-2px;width:12px;flex:none;opacity:.45;user-select:none}
+  .gm-fr:hover .grip{opacity:1}
+  .gm-fr.gm-fdrag{opacity:.4;background:var(--accent-soft)}
+  .gm-fs.gm-fover .gm-fh{border-bottom-color:var(--k)}
   .gm-fr .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;opacity:0}
   .gm-fr:hover .del{opacity:1}
   .gm-card h3{cursor:grab}
@@ -326,12 +330,12 @@
     const mustLeft = ft('need').left + ft('oblig').left + ft('debt').left;
     const balance = m.in + ft('owed').left - mustLeft;
     const finRow = it => `<div class="gm-fr ${it.paid ? 'paid' : ''} ${it.top ? 'top' : ''}" data-fid="${it.id}">
-        <input type="checkbox" data-fpaid ${it.paid ? 'checked' : ''} title="${it.kind === 'owed' ? 'получено' : 'оплачено'}">
+        <span class="grip" title="перетащите в другой список или выше/ниже">⋮⋮</span><input type="checkbox" data-fpaid ${it.paid ? 'checked' : ''} title="${it.kind === 'owed' ? 'получено' : 'оплачено'}">
         <button class="star" data-ftop title="топ-приоритет">${it.top ? '★' : '☆'}</button>
         <input class="ti" data-fe="title" value="${esc2(it.title)}">
         <input class="am" data-fe="amount" value="${it.amount ? Number(it.amount).toLocaleString('ru-RU') : ''}" inputmode="numeric" placeholder="₽">
         <button class="del" data-fdel title="удалить">✕</button></div>`;
-    const finHtml = FK.map(([k, title]) => `<div class="gm-fs k-${k}"><div class="gm-fh"><span>${title}</span><b>${rub(ft(k).left)}</b>${ft(k).all !== ft(k).left ? `<small>из ${rub(ft(k).all)}</small>` : ''}</div>
+    const finHtml = FK.map(([k, title]) => `<div class="gm-fs k-${k}" data-fkind="${k}"><div class="gm-fh"><span>${title}</span><b>${rub(ft(k).left)}</b>${ft(k).all !== ft(k).left ? `<small>из ${rub(ft(k).all)}</small>` : ''}</div>
         ${fin.items.filter(i => i.kind === k).map(finRow).join('')}
         <div class="gm-fr add"><span></span><input class="ti" data-fnew="${k}" placeholder="+ ${k === 'owed' ? 'кто должен' : 'добавить'}"><input class="am" data-fnewam="${k}" placeholder="₽" inputmode="numeric"></div></div>`).join('');
 
@@ -630,6 +634,35 @@
         i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { i.value = orig; i.blur(); } };
         i.onchange = () => send({id, [i.dataset.fe]: i.dataset.fe === 'amount' ? num(i.value) : i.value.trim()});
       });
+    });
+    // перетаскивание строк между списками и внутри списка
+    let fd = null;
+    box.querySelectorAll('[data-fid]').forEach(r => {
+      r.querySelector('.grip').addEventListener('mousedown', () => r.draggable = true);
+      r.addEventListener('mouseup', () => { if (fd !== r) r.draggable = false; });
+      r.addEventListener('dragstart', e => { if (!r.draggable) return; e.stopPropagation(); fd = r;
+        e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.dataset.fid);
+        setTimeout(() => r.classList.add('gm-fdrag'), 0); });
+      r.addEventListener('dragend', e => {
+        e.stopPropagation(); r.draggable = false; r.classList.remove('gm-fdrag');
+        box.querySelectorAll('.gm-fover').forEach(x => x.classList.remove('gm-fover'));
+        if (fd !== r) return; fd = null;
+        const sec = r.closest('[data-fkind]');
+        send({id: +r.dataset.fid, kind: sec.dataset.fkind,
+          order: [...sec.querySelectorAll('[data-fid]')].map(x => +x.dataset.fid)});
+      });
+    });
+    box.querySelectorAll('[data-fkind]').forEach(sec => {
+      sec.addEventListener('dragover', e => {
+        if (!fd) return;
+        e.preventDefault(); e.stopPropagation();
+        box.querySelectorAll('[data-fkind]').forEach(x => x.classList.toggle('gm-fover', x === sec));
+        const rows = [...sec.querySelectorAll('[data-fid]:not(.gm-fdrag)')];
+        const before = rows.find(x => { const q = x.getBoundingClientRect(); return e.clientY < q.top + q.height / 2; })
+          || sec.querySelector('.gm-fr.add');
+        if (before && before.previousElementSibling !== fd) sec.insertBefore(fd, before);
+      });
+      sec.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); });
     });
     box.querySelectorAll('[data-fnew]').forEach(i => {
       const k = i.dataset.fnew, am = box.querySelector(`[data-fnewam="${k}"]`);

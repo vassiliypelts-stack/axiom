@@ -582,6 +582,11 @@ def api_finance(data: dict = Body(...)) -> JSONResponse:
                           int(data.get("amount") or 0), 1 if data.get("top") else 0))
         elif data.get("delete"):
             conn.execute("DELETE FROM game_finance WHERE id=?", (int(fid),))
+        elif data.get("order"):   # перетащили: новый раздел + порядок строк в нём
+            if data.get("kind") in FIN_KINDS:
+                conn.execute("UPDATE game_finance SET kind=? WHERE id=?", (data["kind"], int(fid)))
+            for i, x in enumerate(data["order"]):
+                conn.execute("UPDATE game_finance SET sort=? WHERE id=?", (i, int(x)))
         else:
             for col in ("title", "amount", "top", "paid", "kind"):
                 if col in data:

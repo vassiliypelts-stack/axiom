@@ -694,6 +694,36 @@ async def _tme_user_exists(username: str) -> bool | None:
     return await asyncio.to_thread(_tme_user_check, username)
 
 
+async def _send_opener_voice(camp, contact_id: int, client, entity, test: bool):
+    """Голосовое первым касанием (campaigns.opener_voice_id). Возвращает
+    (tg_msg_id, строка для книжки) или None — нет заготовки, файла или ошибка."""
+    from channels import voice_notes
+    try:
+        vid = int(camp["opener_voice_id"] or 0)
+    except (KeyError, IndexError, TypeError, ValueError):
+        vid = 0
+    if not vid:
+        return None
+    try:
+        with database.get_conn() as conn:
+            vn = conn.execute("SELECT * FROM campaign_voices WHERE id=? AND campaign_id=? "
+                              "AND COALESCE(enabled,1)=1", (vid, camp["id"])).fetchone()
+        path = voice_notes.path_of(vn["file"]) if vn else None
+        if path is None:
+            print(f"[opener voice] заготовка #{vid} без файла — шлю только текст")
+            return None
+        await asyncio.sleep(random.uniform(2, 5) if test else random.uniform(6, 15))
+        mid = await voice_notes.send_voice(client, entity, path, int(vn["duration"] or 0))
+        with database.get_conn() as conn:
+            voice_notes.mark_sent(conn, contact_id, vid)
+        said = (vn["transcript"] or "").strip()
+        title = vn["name"] or vn["file"]
+        return mid, f"[голосовое «{title}»" + (f": {said}]" if said else "]")
+    except Exception as e:  # noqa: BLE001
+        print(f"[opener voice error] contact {contact_id}: {e}")
+        return None
+
+
 def _now_sql() -> str:
     """Текущее UTC-время в том же формате, что datetime('now') в SQLite."""
     import datetime as _d
@@ -1634,6 +1664,13 @@ async def run(cid: int, limit: int, test: bool = False,
             sent_ids = await _send_parts(s["client"], entity, parts[:1], fast=test)
             burst = parts[:1]
             rest = parts[1:]
+            # Тёплая база: сразу за приветствием — голосовое «это Василий, мы с вами
+            # обсуждали…». Ошибка голоса не отменяет уже ушедший текст.
+            ov = await _send_opener_voice(camp, row["id"], s["client"], entity, test)
+            if ov:
+                sent_ids.append(ov[0])
+                burst = burst + [ov[1]]
+                rest = []
             if rest:
                 await asyncio.sleep(random.uniform(*OPENER_SECOND_PAUSE))
                 with database.get_conn() as conn:

@@ -804,12 +804,17 @@ def settings_reply_delay_set(payload: dict = Body(...)) -> JSONResponse:
 AGENT_MODEL_CHOICES = [
     {"id": "deepseek:deepseek-chat",
      "name": "DeepSeek — самый дешёвый (~0,1¢/ответ), но в диалоге срывается"},
+    # 03.12.2026 кампании переведены сюда с Haiku 4.5 (в 10 раз дешевле). Без этой
+    # строки форма кампании не находила модель в списке и при сохранении сбрасывала
+    # её на общую — то есть на Sonnet, в 20 раз дороже.
+    {"id": "claude-haiku-5-5",
+     "name": "Claude Haiku 5.5 — дёшево и послушно (~0,05¢/ответ)"},
     {"id": "gemini:gemini-2.5-flash",
      "name": "Gemini 2.5 Flash — дёшево и быстро (~0,1¢/ответ)"},
     {"id": "openai:gpt-4.1-mini",
      "name": "GPT-4.1 mini — дёшево, уверенно держит инструкции (~0,2¢/ответ)"},
     {"id": "claude-haiku-4-5",
-     "name": "Claude Haiku 4.5 — дёшево и послушно (~0,4¢/ответ)"},
+     "name": "Claude Haiku 4.5 — устарела, в 10 раз дороже Haiku 5.5 (~0,4¢/ответ)"},
     {"id": "openai:gpt-4.1",
      "name": "GPT-4.1 — сильный диалог (~1,2¢/ответ)"},
     {"id": "claude-sonnet-5",
@@ -11995,6 +12000,9 @@ def campaign_test(cid: int, payload: dict = Body(default={})) -> JSONResponse:
         conn.execute(
             f"DELETE FROM campaign_contacts WHERE campaign_id=? AND contact_id IN ({qmarks})",
             (cid, *test_ids))
+        # Отметки «голосовое уже отправлено»: без сброса второй тест молча пропускал
+        # заготовки, ушедшие этому номеру в первом.
+        conn.execute(f"DELETE FROM voice_sent WHERE contact_id IN ({qmarks})", test_ids)
         # hot_since ТОЖЕ снимаем. Без этого тест был неповторяем: первый удачный прогон
         # доводил контакт до горячего лида, метка оставалась — а по горячему лиду агент
         # молчит намеренно (см. listener._should_reply), передавая разговор владельцу.

@@ -10297,7 +10297,7 @@ def activity_report(days: int = 7) -> JSONResponse:
         accs = conn.execute(
             "SELECT id, label, tg_name, phone, username, status, spam_status, "
             "COALESCE(acc_role,'') acc_role, COALESCE(protected,0) protected, warm_stage, "
-            "session_state, session_alive, proxy_alive, country, "
+            "session_state, session_alive, proxy_alive, country, frozen_at, "
             "CASE WHEN COALESCE(tg_2fa,'')<>'' THEN 1 ELSE 0 END has_2fa, "
             "CAST(julianday('now') - julianday(COALESCE(bought_at, created_at)) AS INTEGER) days_alive "
             "FROM accounts ORDER BY id").fetchall()

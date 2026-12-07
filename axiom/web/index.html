@@ -1035,7 +1035,12 @@ function statusBadge(s){return `<span class="badge b-${s}">${STATUS_RU[s]||s}</s
 // группы, но отвечает, пишет в чатах и комментирует. Плашка стоит везде, где
 // аккаунт выбирают под задачу, — чтобы его не поставили в холодную рассылку.
 const SB_TIP="Спамблок @SpamBot: писать первым незнакомым и звать в группы нельзя. Отвечать, писать в чатах и комментировать в каналах — можно.";
-function sbBadge(a){return a&&a.spam_status==="limited"?` <span class="badge b-stop" title="${SB_TIP}">🚫 СПАМБЛОК</span>`:"";}
+// ❄️ — Telegram заморозил номер (accounts.frozen_at): читать и отвечать в старых диалогах
+// можно, писать новым людям, вступать в группы и выкладывать сторис — нет.
+const FROZEN_TIP="Telegram заморозил номер: писать новым людям, вступать в группы и выкладывать сторис нельзя, читать и отвечать в старых диалогах можно. Из холодной рассылки выведен. Разморозка — апелляцией в самом Telegram (плашка вверху) или через @SpamBot.";
+function sbBadge(a){if(!a)return "";let h=a.spam_status==="limited"?` <span class="badge b-stop" title="${SB_TIP}">🚫 СПАМБЛОК</span>`:"";
+  if(a.frozen_at)h+=` <span class="badge" style="background:#dbeafe;color:#1e40af;border:1px solid #93c5fd" title="${FROZEN_TIP} Замечено: ${esc(String(a.frozen_at).slice(0,16))} UTC">❄️ ЗАМОРОЖЕН</span>`;
+  return h;}
 function chCell(c){if(c.username)return `<span class="tg pii">@${esc(c.username)}</span>`;if(c.phone)return `<span class="sub mono pii">${esc(c.phone)}</span>`;return '<span class="no">—</span>';}
 
 // Быстрый просмотр из кампании: оператору важен контекст, а не переход в отдельный
@@ -11433,6 +11438,7 @@ const ACT_SEGS=[
   {key:"work",label:"Вся команда",test:a=>!a.protected},
   {key:"clean",label:"Без спамблока",test:a=>!a.protected&&a.spam_status!=="limited"},
   {key:"spam",label:"🚫 Спамблок",test:a=>a.spam_status==="limited"},
+  {key:"frozen",label:"❄️ Заморожены",test:a=>!!a.frozen_at},
   {key:"warming",label:"На прогреве",test:a=>a.status==="warming"&&!a.protected},
   {key:"active",label:"Боевые",test:a=>a.status==="active"&&!a.protected},
   {key:"silent",label:"Молчат",test:(a,tot)=>!a.protected&&!(tot[a.id]>0)},

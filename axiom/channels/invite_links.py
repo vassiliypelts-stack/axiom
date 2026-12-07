@@ -308,6 +308,29 @@ async def _tg_stats(client) -> tuple[int, list[tuple[int, int, str]]]:
     return n_book, stories
 
 
+def _mark_frozen(acc_id: int, frozen: bool) -> None:
+    """Заморозку видно и без попытки рассылки: сторис-метод замороженному недоступен.
+    frozen_at — то же поле, по которому campaign_send не берёт номер в холодную и
+    пульт рисует «❄️ ЗАМОРОЖЕН». Метод прошёл у ранее замороженного — номер разморозили."""
+    with database.get_conn() as conn:
+        r = conn.execute("SELECT label, frozen_at FROM accounts WHERE id=?", (acc_id,)).fetchone()
+        if not r:
+            return
+        if frozen:
+            conn.execute("UPDATE accounts SET frozen_at=datetime('now') WHERE id=?", (acc_id,))
+            if not r["frozen_at"]:
+                database.add_event(conn, "ban", f"❄️ Заморожен Telegram: «{r['label']}»",
+                                   "Telegram ограничил номер: писать новым людям, вступать в группы и "
+                                   "выкладывать сторис нельзя. Из холодной рассылки выведен. Разморозка — "
+                                   "апелляцией в самом Telegram или через @SpamBot.",
+                                   level="warn", account_id=acc_id)
+        elif r["frozen_at"]:
+            conn.execute("UPDATE accounts SET frozen_at=NULL WHERE id=?", (acc_id,))
+            database.add_event(conn, "account", f"✅ Разморожен: «{r['label']}»",
+                               "Telegram снова пускает номер к закрытым для замороженных методам.",
+                               level="good", account_id=acc_id)
+
+
 def sync_tg_stats() -> int:
     """По каждому подключённому аккаунту: друзей в книжке, сторис и их просмотры."""
     from channels import listener
@@ -319,8 +342,13 @@ def sync_tg_stats() -> int:
             fut = asyncio.run_coroutine_threadsafe(_tg_stats(client), listener._LOOP)
             n_book, stories = fut.result(timeout=60)
         except Exception as e:  # noqa: BLE001
-            _log(f"#{acc_id}: книжка/сторис не прочитаны: {type(e).__name__}: {e}")
+            from channels.antiban import classify_error
+            if classify_error(e) == "frozen":
+                _mark_frozen(acc_id, True)
+            else:
+                _log(f"#{acc_id}: книжка/сторис не прочитаны: {type(e).__name__}: {e}")
             continue
+        _mark_frozen(acc_id, False)
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         with database.get_conn() as conn:
             ensure(conn)

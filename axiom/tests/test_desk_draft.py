@@ -71,7 +71,7 @@ class DeskDraftTests(unittest.TestCase):
         async def resolve(client, row):
             return SimpleNamespace(id=777)
         reply = desk_tasks.DeskDraft(tone="на ты, с маленькой буквы, скобочки", context="обещал набрать",
-                                     text="олег, привет)")
+                                     humor="олег, привет)", irony="олег, ну ты даёшь)", serious="олег, привет")
         stt_calls = []
         with patch("channels.telegram._resolve_entity", resolve), \
                 patch("integrations.stt.transcribe", side_effect=lambda p, m: stt_calls.append(p) or "давай после пятого"), \
@@ -83,6 +83,10 @@ class DeskDraftTests(unittest.TestCase):
             self.assertIn("олег привет, ну что как там по ии100?)", prompt)
             self.assertEqual((d["messages"], d["voices"], d["voices_heard"]), (3, 1, 1))
             self.assertIn("с маленькой буквы", d["insight"])
+            self.assertEqual(d["variants"], {"humor": "олег, привет)", "irony": "олег, ну ты даёшь)",
+                                             "serious": "олег, привет"})
+            self.assertIn("НА РАВНЫХ", prompt)
+            self.assertIn("ВЫГОДА", prompt)
             # второй черновик не платит Deepgram за то же голосовое
             desk_tasks.draft({"task_id": self.tid, "channel": "telegram", "account_id": self.acc})
             self.assertEqual(len(stt_calls), 1)

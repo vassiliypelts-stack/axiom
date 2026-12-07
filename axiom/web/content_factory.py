@@ -35,6 +35,7 @@ from integrations import content_trends as content_trends_mod
 from integrations import content_carousels
 from integrations import content_stories
 from integrations import content_resources
+from integrations import content_ideas
 from agent import llm
 
 router = APIRouter()
@@ -180,6 +181,38 @@ def content_resources_remove(body: dict = Body(...)) -> JSONResponse:
     try:
         content_resources.remove(str(body.get("url", "")))
         return JSONResponse(content_resources.resources())
+    except ValueError as e:
+        return _fail(e)
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+# ---------- Идеи: лист ИДЕИ (ссылки из пульта, очередь на производство) ----------
+
+@router.get("/api/content/ideas")
+def content_ideas_list() -> JSONResponse:
+    try:
+        return JSONResponse(content_ideas.ideas())
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+@router.post("/api/content/ideas/status")
+def content_ideas_status(body: dict = Body(...)) -> JSONResponse:
+    try:
+        content_ideas.set_status(str(body.get("id", "")), str(body.get("status", "")))
+        return JSONResponse(content_ideas.ideas())
+    except ValueError as e:
+        return _fail(e)
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+@router.post("/api/content/ideas/donor")
+def content_ideas_donor(body: dict = Body(...)) -> JSONResponse:
+    try:
+        content_ideas.toggle_donor(str(body.get("id", "")))
+        return JSONResponse(content_ideas.ideas())
     except ValueError as e:
         return _fail(e)
     except Exception as e:  # noqa: BLE001

@@ -144,8 +144,9 @@ def add_donor(raw: str, platform: str = "", note: str = "") -> None:
 
 
 def set_donor_status(url: str, status: str) -> None:
-    if status not in ("active", "paused"):
-        raise ValueError("статус: active или paused")
+    # «кандидат» — автор идеи из пульта: лежит в листе, парсер его не берёт (с 07.12.2026).
+    if status not in ("active", "paused", "кандидат"):
+        raise ValueError("статус: active, paused или кандидат")
     ws = _donor_ws()
     _forget("ДОНОРЫ")
     for row, r in enumerate(ws.get_all_values()[1:], start=2):

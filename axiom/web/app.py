@@ -9219,6 +9219,15 @@ def campaign_update(cid: int, payload: dict = Body(...)) -> JSONResponse:
         if "quiet_opener_template" in payload:
             conn.execute("UPDATE campaigns SET quiet_opener_template=? WHERE id=?",
                          ((payload.get("quiet_opener_template") or "").strip() or None, cid))
+        # Тёплая лесенка дожима (scheduler.WARM_*) и голосовое первым касанием.
+        # Пишем только пришедшие ключи: частичное сохранение не должно их сбрасывать.
+        if "warm_ladder" in payload:
+            conn.execute("UPDATE campaigns SET warm_ladder=? WHERE id=?",
+                         (1 if payload.get("warm_ladder") else 0, cid))
+        if "opener_voice_id" in payload:
+            ov = payload.get("opener_voice_id")
+            conn.execute("UPDATE campaigns SET opener_voice_id=? WHERE id=?",
+                         (int(ov) if str(ov or "").strip().isdigit() else None, cid))
         if account_ids is not None:
             _sync_campaign_accounts(conn, cid, account_ids, account_limits)
         # {account_id: "YYYY-MM-DD HH:MM:SS" | null} — до какой даты номер пишет тихим

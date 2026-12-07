@@ -180,6 +180,56 @@ FOLLOWUP_EMOJI = ("{name} 🙂", "{name} 😊", "{name} 👀", "{name} 😉", "{
 # Наше последнее сообщение старше стольких дней и ответа нет — один финальный дожим.
 FOLLOWUP_STALE_DAYS = 7
 
+# ТЁПЛАЯ ЛЕСЕНКА (campaigns.warm_ladder, схема Василия 07.12.2026, база ЭСК).
+# Своим людям общий дожим «вы на связи? / объединить усилия» не подходит. Поэтому:
+#   • не ответил на приветствие — через 3 ч «Имя, это ваш номер?» (человек мог не
+#     узнать иностранный номер), молчит ещё 4 ч — «Имя 👀», дальше тишина;
+#   • ответил, а после нашего сообщения/голосового замолчал — через 3 ч одно
+#     «Имя, буду признателен, если ответите 🙂», позже суток с нашего сообщения — тишина.
+WARM_UNREAD_STEPS = (
+    (3, "{name}, это ваш номер?"),
+    (4, "{name} 👀"),
+)
+WARM_REPLIED_AFTER_HOURS = 3
+WARM_REPLIED_NUDGE = "{name}, буду признателен, если ответите 🙂"
+WARM_REPLIED_MARK = "буду признателен, если ответите"
+
+
+def _warm_ladder_action(c, history, streak: int, last_ts: str, now: datetime):
+    """Действие тёплой лесенки для контакта или None (см. WARM_* выше).
+
+    followup_max большой намеренно: apply() переводит в nurture, когда
+    followup_n >= followup_max, а своим людям статус не меняем — ответят позже,
+    слушатель подхватит как обычно."""
+    last_dt = _parse_dt(last_ts)
+    if not last_dt:
+        return None
+    hours = (now - last_dt).total_seconds() / 3600
+    outs = history[-streak:]
+    if any(r["direction"] == "in" for r in history):
+        if any(WARM_REPLIED_MARK in (r["text"] or "") for r in outs):
+            return None                                   # напоминание уже было
+        first_dt = _parse_dt(outs[0]["ts"])
+        if first_dt and (now - first_dt).total_seconds() / 3600 > FOLLOWUP_STOP_HOURS:
+            return None                                   # сутки прошли — тишина
+        if hours < WARM_REPLIED_AFTER_HOURS:
+            return None
+        tmpl = WARM_REPLIED_NUDGE
+    else:
+        if streak > len(WARM_UNREAD_STEPS):
+            return None                                   # оба касания ушли — тишина
+        after, tmpl = WARM_UNREAD_STEPS[streak - 1]
+        if hours < after:
+            return None
+    who = _address(c)
+    if who:
+        text = _put_name(tmpl, who)
+    else:
+        text = tmpl.replace("{name}, ", "").replace("{name} ", "")
+        text = text[:1].upper() + text[1:]
+    return Action("followup", c["id"], c["tg_user_id"], c["name"] or "", text.strip(),
+                  followup_n=1, followup_max=99)
+
 # Окно напоминания: за сколько часов до встречи и не позже скольки. Целимся В ЧАС до
 # старта — именно тогда ссылка нужнее всего: раньше она теряется в переписке, позже
 # человек уже не успевает перестроить планы. Окно шире точки (тик раз в 15 минут),
@@ -434,14 +484,21 @@ def collect_due(conn, now: datetime | None = None) -> list[Action]:
         paused = conn.execute(
             "SELECT 1 FROM campaign_paused_contacts WHERE campaign_id=? AND contact_id=?",
             (camp["id"], c["id"])).fetchone() is not None
+        warm = bool(camp["warm_ladder"]) if "warm_ladder" in camp.keys() else False
+        is_test = bool(c["is_test"]) if "is_test" in c.keys() else False
+        # Свои тест-номера в кампании с тёплой лесенкой: кампанию держат на паузе, пока
+        # Василий проверяет сценарий на себе, и лесенку надо видеть в любое время суток
+        # (тот же принцип, что у теста кампании и ночного режима планировщика).
+        warm_test = warm and is_test
         # Воскресенье — отдых на исход: дожим это наша инициатива, ждёт понедельника.
-        if paused or not database.outreach_allowed(camp, database.contact_tz(c)):
+        if paused or (not warm_test
+                      and not database.outreach_allowed(camp, database.contact_tz(c))):
             continue
         # Кампания на паузе — дожимы тоже стоят (решение Василия, 02.10.2026). Раньше
         # пауза останавливала только новые заходы, а дожим шёл дальше: в очереди
         # висели «тук-тук» людям из кампаний, остановленных ещё в июле. 'done' не в
         # счёт: «аудитория исчерпана» не значит, что дожимать уже написанных нельзя.
-        if camp["status"] == "paused":
+        if camp["status"] == "paused" and not warm_test:
             continue
         # Стартовая трёхшаговая цепочка управляется opener_queue: второе сообщение
         # ждёт короткую паузу, третье — сутки. Общий дожим 5/7/24 часа сюда нельзя
@@ -467,6 +524,11 @@ def collect_due(conn, now: datetime | None = None) -> list[Action]:
         # созвоне (выше), а не дожим молчуна.
         if conn.execute("SELECT 1 FROM deals WHERE contact_id=? AND stage IN "
                         "('meeting_set','met','won')", (c["id"],)).fetchone():
+            continue
+        if warm:
+            act = _warm_ladder_action(c, history, streak, last_ts, now)
+            if act:
+                actions.append(act)
             continue
         # Личный разговор со знакомым не превращаем в рекламную цепочку
         # после его приветствия. Напоминания о согласованной встрече выше

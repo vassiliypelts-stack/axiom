@@ -30,6 +30,7 @@ from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 import config
 from db import database
@@ -186,7 +187,7 @@ def ensure_schema() -> None:
                     "VALUES (?,?,?,?,?,?,?)", (k, t, b, tg, p, st, i))
         # задачи из плана недели (БМП): откуда пришли и из какого раздела
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(game_tasks)")}
-        for col in ("src", "section"):
+        for col in ("src", "section", "result_text"):
             if col not in cols:
                 conn.execute(f"ALTER TABLE game_tasks ADD COLUMN {col} TEXT")
         # «▶ Старт» у задачи: мессенджер, номер, комментарий, когда запущена (web/desk_tasks)
@@ -420,11 +421,64 @@ def _err(e: Exception, code: int = 400) -> JSONResponse:
     return JSONResponse({"error": str(e)}, status_code=code)
 
 
+# ЗАДАЧА КАК РЕЗУЛЬТАТ (правило Василия 07.12.2026): в списке задача читается как уже
+# сделанное — «Договорился о повторной встрече с Гришкевичем», «Подготовил КП Яхно».
+# Исходный текст не трогаем: по нему план недели (import_plan) сверяет свои строки,
+# переписанный текст план вернул бы обратно. Формулировка лежит в result_text и
+# дописывается фоном: доска не ждёт модель, следующее обновление её уже покажет.
+_PHRASING = threading.Lock()
+RESULT_PROMPT = """Переформулируй задачи предпринимателя Василия в ЗАВЕРШЁННУЮ форму — как уже достигнутый результат, от первого лица, прошедшее время, мужской род.
+Примеры:
+«2-е встречи: Гришкевич, Кондратьев» → «Договорился о повторных встречах с Гришкевичем и Кондратьевым»
+«Яхно: встреча была → договор + счёт на 70 000 · не было → назначить» → «Отправил Яхно договор и счёт на 70 000 (или назначил встречу, если её не было)»
+«Олег Григорьев — назначить созвон» → «Договорился о созвоне с Олегом Григорьевым»
+«Подготовить оффер» → «Подготовил оффер (КП)»
+Сохраняй имена, суммы, даты и все условия. Коротко, без лишних слов. Если задача уже в завершённой форме — верни как есть."""
+
+
+class _Phrased(BaseModel):
+    items: list[str]
+
+
+def _phrase_missing() -> None:
+    """Дописать result_text невыполненным задачам, у которых его нет (фоном, по одному)."""
+    if not _PHRASING.acquire(blocking=False):
+        return
+    try:
+        import config
+        from agent import llm
+        with database.get_conn() as conn:
+            rows = [dict(r) for r in conn.execute(
+                "SELECT id, text FROM game_tasks WHERE result_text IS NULL AND done_day IS NULL "
+                "AND COALESCE(src,'')<>'plan-deleted' ORDER BY id DESC LIMIT 40")]
+        if not rows:
+            return
+        listing = "\n".join(f"{i + 1}. {r['text']}" for i, r in enumerate(rows))
+        out = llm.structured(config.agent_model(None), system=RESULT_PROMPT,
+                             messages=[{"role": "user", "content": f"Задачи ({len(rows)}), верни столько же "
+                                        f"формулировок в том же порядке:\n{listing}"}],
+                             output_format=_Phrased, max_tokens=3000, timeout=120)
+        if len(out.items) != len(rows):
+            print(f"[game] формулировки задач: модель вернула {len(out.items)} из {len(rows)}")
+            return
+        with database.get_conn() as conn:
+            for r, t in zip(rows, out.items):
+                t = (t or "").strip().strip('"«»')
+                conn.execute("UPDATE game_tasks SET result_text=? WHERE id=?", (t or r["text"], r["id"]))
+    except Exception as e:  # noqa: BLE001 — формулировка не должна ронять доску
+        print(f"[game] формулировки задач не вышли: {e}")
+    finally:
+        _PHRASING.release()
+
+
 @router.get("/api/game/board")
 def api_board(day: str | None = None) -> JSONResponse:
     try:
         sync_crm()
         with database.get_conn() as conn:
+            if conn.execute("SELECT 1 FROM game_tasks WHERE result_text IS NULL AND done_day IS NULL "
+                            "AND COALESCE(src,'')<>'plan-deleted' LIMIT 1").fetchone():
+                threading.Thread(target=_phrase_missing, daemon=True).start()
             return JSONResponse(board(conn, day))
     except Exception as e:  # noqa: BLE001
         return _err(e, 500)
@@ -481,6 +535,7 @@ def _tasks(conn, day: str, today: str) -> list:
         (day, day, day, today, day)).fetchall()
     from web import desk_tasks
     return [{"id": r["id"], "day": r["day"], "key": r["key"], "text": r["text"],
+             "result_text": r["result_text"] if "result_text" in r.keys() else None,
              "src": r["src"], "section": r["section"],
              "contact_id": r["contact_id"], "name": r["pname"], "phone": r["phone"],
              "done": bool(r["done_day"]), "carried": r["day"] < day and not r["done_day"],

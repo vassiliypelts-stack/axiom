@@ -151,6 +151,8 @@
   .gm-le .ln{display:flex;gap:6px;line-height:1.4;margin-top:2px}
   .gm-le .ln b{flex:none;width:58px;font-size:11px;color:var(--muted);font-weight:600;padding-top:1px}
   .gm-le .ok{font-size:10px;padding:1px 6px;border-radius:8px;background:color-mix(in srgb,var(--c-money) 15%,transparent);color:var(--c-money);font-weight:700}
+  .gm-task .go.busy{animation:gm-busy 1.4s ease-in-out infinite;font-weight:700}
+  @keyframes gm-busy{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--c-money) 55%,transparent)}50%{box-shadow:0 0 0 5px transparent;opacity:.75}}
   .gm-task .go{border:1px solid var(--c-money);background:color-mix(in srgb,var(--c-money) 12%,var(--panel));color:color-mix(in srgb,var(--c-money) 75%,var(--text));border-radius:6px;font-size:11px;padding:2px 8px;cursor:pointer;white-space:nowrap;flex:none}
   .gm-prog{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:11px;align-items:center}
   .gm-prog .s{padding:1px 7px;border-radius:8px;background:var(--panel2);color:var(--muted)}
@@ -299,7 +301,8 @@
     const actOpts = sel => '<option value="">— без баллов —</option>' + b.actions.map(a => `<option value="${a.key}" ${a.key === sel ? 'selected' : ''}>${esc2(a.title)}</option>`).join('');
     const tasks = b.tasks || [];
     const taskText = t => {
-      let h = esc2(t.text);
+      // Задача читается как результат («Договорился о созвоне с …»); исходный текст плана — в подсказке.
+      let h = esc2(t.result_text || t.text);
       if (t.name) {
         const nm = esc2(t.name), who = t.contact_id ? `<a data-open="${t.contact_id}">${nm}</a>` : `<b class="who" title="${esc2(t.phone || '')}">${nm}</b>`;
         h = h.includes(nm) ? h.replace(nm, who) : h + ' — ' + who;
@@ -323,8 +326,8 @@
     const taskRow = (t, n, a) => `<div class="gm-task ${t.done ? 'done' : ''}">
         ${n ? `<span class="n">${n}.</span>` : ''}<input type="checkbox" data-tdone="${t.id}" ${t.done ? 'checked' : ''} title="сделано">
         ${a ? `<span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
-        <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.src === 'plan' ? `<span class="gm-tag plan" title="из плана недели">${esc2(t.section || 'план')}</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}${progHtml(t)}</div>
-        ${canStart(t) ? `<button class="go" data-tstart="${t.id}" title="агент напишет человеку и поведёт диалог">${t.progress ? '↻ ещё раз' : '▶ Старт'}</button>` : ''}
+        <div class="tx" title="${esc2(t.result_text ? 'Исходная задача: ' + t.text : '')}">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.src === 'plan' ? `<span class="gm-tag plan" title="из плана недели">${esc2(t.section || 'план')}</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}${progHtml(t)}</div>
+        ${canStart(t) ? `<button class="go ${t.progress ? 'busy' : ''}" data-tstart="${t.id}" title="${t.progress ? 'агент ведёт диалог · нажмите, чтобы написать ещё раз' : 'агент напишет человеку и поведёт диалог'}">${t.progress ? '● в работе' : '▶ Старт'}</button>` : ''}
         ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : `<select data-tkeyset="${t.id}" title="какое действие засчитать">${actOpts(t.key)}</select>`}
         <button class="del" data-tdel="${t.id}" title="удалить">✕</button></div>`;
     // Обязательные: на каждое действие нормы — столько строк, сколько норма дня.

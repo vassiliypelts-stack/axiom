@@ -1037,7 +1037,7 @@ function statusBadge(s){return `<span class="badge b-${s}">${STATUS_RU[s]||s}</s
 const SB_TIP="Спамблок @SpamBot: писать первым незнакомым и звать в группы нельзя. Отвечать, писать в чатах и комментировать в каналах — можно.";
 // ❄️ — Telegram заморозил номер (accounts.frozen_at): читать и отвечать в старых диалогах
 // можно, писать новым людям, вступать в группы и выкладывать сторис — нет.
-const FROZEN_TIP="Telegram заморозил номер: писать новым людям, вступать в группы и выкладывать сторис нельзя, читать и отвечать в старых диалогах можно. Из холодной рассылки выведен. Разморозка — апелляцией в самом Telegram (плашка вверху) или через @SpamBot.";
+const FROZEN_TIP="Telegram заморозил номер: писать новым людям, вступать в группы и выкладывать сторис нельзя, читать и отвечать в старых диалогах можно. Из холодной рассылки выведен. Разморозка — кнопкой «📨 Апелляция» в карточке аккаунта (через @SpamBot с сервера; телефон не открывать). Не подашь сам — через 72 ч система подаст сама.";
 function sbBadge(a){if(!a)return "";let h=a.spam_status==="limited"?` <span class="badge b-stop" title="${SB_TIP}">🚫 СПАМБЛОК</span>`:"";
   if(a.frozen_at)h+=` <span class="badge" style="background:#dbeafe;color:#1e40af;border:1px solid #93c5fd" title="${FROZEN_TIP} Замечено: ${esc(String(a.frozen_at).slice(0,16))} UTC">❄️ ЗАМОРОЖЕН</span>`;
   return h;}
@@ -6646,8 +6646,19 @@ async function openAgent(id){
       <div class="hint" style="margin-top:6px;line-height:1.5"><b>Нельзя:</b> писать первым незнакомым, звать в группы и каналы — в холодную рассылку номер не идёт.<br>
         <b>Можно:</b> отвечать тем, кто написал сам, писать в чатах, комментировать в каналах, читать и изучать группы.</div>
     </div>`:"";
+  const APST={sent:"📨 подана, ждём решения",needs_human:"✋ бот увёл в форму/капчу — нужны руки",already_ok:"✅ бот сказал: ограничений нет",failed:"⚠️ бот не ответил"};
+  const frBlock=a.frozen_at?`
+    <div class="card" style="margin-bottom:12px;border-left:3px solid #3b82f6;padding:12px">
+      <b>❄️ Заморожен Telegram</b> <span class="hint">(подтверждено ${rel(a.frozen_at)})</span>
+      <div class="hint" style="margin:6px 0 8px;line-height:1.5">Апелляция уходит в @SpamBot <b>с сервера</b>, той же сессией — телефон и Desktop не открывать.
+        Текст — на языке переписки номера, можно поправить. Не подашь сам — через 72 ч после заморозки система подаст сама (не больше 5 в сутки на парк).</div>
+      ${a.appeal_at?`<div class="hint" style="margin-bottom:6px"><b>Прошлая апелляция:</b> ${fmt(a.appeal_at)} · ${esc(APST[a.appeal_status]||a.appeal_status||"")}</div>`:""}
+      <textarea id="ag-appeal-text" rows="4" style="width:100%" placeholder="нажми «Подготовить текст»"></textarea>
+      <div class="ttoolbar" style="margin:6px 0 0"><button id="ag-appeal-draft">✍️ Подготовить текст</button><button class="primary" id="ag-appeal-send">📨 Подать апелляцию</button></div>
+      <pre id="ag-appeal-log" style="${a.appeal_log?"":"display:none;"}white-space:pre-wrap;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:8px;max-height:240px;overflow:auto;font-size:12px">${esc(a.appeal_log||"")}</pre>
+    </div>`:"";
   $("#dr-body").innerHTML=`
-    ${sbBlock}${spareBlock}
+    ${frBlock}${sbBlock}${spareBlock}
     <div style="display:flex;gap:16px;align-items:center;margin-bottom:14px">
       ${ava}
       <div><button id="ag-ava-btn">📷 Загрузить фото</button><input type="file" id="ag-ava-file" accept="image/*" style="display:none">
@@ -6750,6 +6761,16 @@ async function openAgent(id){
     pf.disabled=false;pf.textContent="🔎 Найти бесплатный SOCKS5";
     log.textContent=(r.output||"(пусто)");
     const inp=$("#ag-proxy-inp");if(inp&&r.proxy)inp.value=r.proxy;};
+  const apd=$("#ag-appeal-draft");if(apd)apd.onclick=async()=>{apd.disabled=true;apd.textContent="пишу…";
+    const r=await api(`/api/account/${id}/appeal`);apd.disabled=false;apd.textContent="✍️ Подготовить текст";
+    if(r.text)$("#ag-appeal-text").value=r.text; else alert(r.error||"не вышло");};
+  const aps=$("#ag-appeal-send");if(aps)aps.onclick=async()=>{
+    if(!confirm("Подать апелляцию в @SpamBot с этого номера? Повторно — не раньше чем через 7 дней."))return;
+    aps.disabled=true;aps.textContent="веду диалог с ботом… (до 4 мин)";
+    const log=$("#ag-appeal-log");log.style.display="block";log.textContent="пишу @SpamBot с паузами, как человек…";
+    const r=await api(`/api/account/${id}/appeal`,{method:"POST",body:JSON.stringify({text:$("#ag-appeal-text").value})});
+    aps.disabled=false;aps.textContent="📨 Подать апелляцию";
+    log.textContent=r.error?("⚠️ "+r.error+(r.transcript?"\n\n"+r.transcript:"")):((APST[r.status]||r.status)+(r.link?"\nФорма: "+r.link:"")+"\n\n"+(r.transcript||""));};
   const wn=$("#ag-warm-now");if(wn)wn.onclick=async()=>{wn.disabled=true;wn.textContent="прогреваю… (до 5 мин)";
     const log=$("#ag-warm-log");log.style.display="block";log.textContent="запускаю прогрев #"+id+"…";
     const r=await api(`/api/account/${id}/warm_now`,{method:"POST"});

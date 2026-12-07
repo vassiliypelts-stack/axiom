@@ -1,0 +1,452 @@
+"""Апелляция замороженного Telegram-номера через @SpamBot — с серверной сессии.
+
+Зачем с сервера: открыть номер на телефоне или в Desktop ради апелляции — второе
+устройство на той же сессии, ровно так горели ключи (волна 18–20.10). Поэтому диалог
+с @SpamBot ведёт тот же клиент, что держит слушатель (или арендованный build_client).
+
+Как подаём, чтобы не выглядеть роботом (решение владельца 07.12.2026):
+  • сначала даём подать вручную кнопкой в карточке; автоподача — только если за
+    AUTO_AFTER_HOURS после заморозки апелляцию никто не отправил;
+  • текст на языке, на котором номер вёл переписку (русская переписка → русский
+    текст; модератор видит её же), без переписки — на языке страны номера;
+  • каждый текст свой (LLM), без выдумок «меня взломали»; паузы и «печатает…»;
+  • не чаще раза в REPEAT_DAYS на номер и не больше DAILY_CAP автоапелляций в сутки
+    на весь парк: 30 апелляций разом — тот самый почерк фермы.
+
+Если бот уводит в веб-форму/капчу или шаг непонятен — стоп, статус needs_human,
+переписка и ссылка остаются в карточке (accounts.appeal_log).
+"""
+from __future__ import annotations
+
+import asyncio
+import random
+import re
+from datetime import datetime, timedelta
+
+from db import database
+
+BOT = "SpamBot"
+AUTO_AFTER_HOURS = 72
+REPEAT_DAYS = 7
+DAILY_CAP = 5
+MAX_STEPS = 7
+
+# Кнопки, которые ведут к апелляции. Сначала «это ошибка/апелляция», потом «да».
+_GO_LONG = ("mistake", "ошибк", "appeal", "апелляц", "submit", "подать", "complaint",
+            "error", "equivoc", "erro", "xato", "unfair", "not spam", "не спам", "дальше",
+            "continue", "next", "продолж")
+_GO_SHORT = ("yes", "да", "sí", "si", "sim", "ha", "ok", "ок", "конечно")
+_NO = ("no", "нет", "не надо", "cancel", "отмен", "não", "yo'q", "never mind", "back", "назад",
+       "thanks", "спасибо", "cool", "great")
+# Бот просит описать ситуацию своими словами.
+_ASK_TEXT = ("describe", "explain", "tell us", "write", "details", "опиш", "напиш", "расскаж",
+             "объясн", "describ", "escrib", "expliq", "escreva", "explique", "yozing")
+# Бот принял апелляцию.
+_DONE = ("thank", "спасибо", "received", "получ", "принят", "gracias", "recib", "obrigad",
+         "rahmat", "moderator", "модератор", "review", "рассмотр", "submitted", "отправлен")
+# Ограничений нет — подавать нечего.
+_FREE = ("no limits", "good news", "свободен", "нет ограничен", "xushxabar", "hech qanday cheklov",
+         "buenas noticias", "boas notícias")
+_URL = re.compile(r"https?://\S+|t\.me/\S+", re.I)
+
+# ISO2 страны → язык апелляции, если у номера нет переписки.
+_COUNTRY_LANG = {
+    "ru": "ru", "kz": "ru", "by": "ru", "kg": "ru", "ua": "ru", "uz": "uz",
+    "co": "es", "mx": "es", "ar": "es", "es": "es", "pe": "es", "cl": "es", "ve": "es",
+    "ec": "es", "bo": "es", "py": "es", "uy": "es", "gt": "es", "do": "es",
+    "br": "pt", "pt": "pt",
+}
+_LANG_NAME = {"ru": "русском", "en": "английском", "es": "испанском", "pt": "португальском",
+              "uz": "узбекском"}
+
+_FALLBACK = {
+    "ru": ["Здравствуйте. Номер заморозили, думаю, это ошибка. Пользуюсь Telegram для работы, "
+           "если кому-то мои сообщения показались лишними — извините, дальше пишу только тем, кто "
+           "меня знает или написал сам. Прошу проверить и снять ограничение.",
+           "Добрый день. Не понимаю, за что заморозили аккаунт. Переписываюсь по работе, никого не "
+           "хотел задеть. Если что-то было не так — учту и буду писать только знакомым. Помогите, "
+           "пожалуйста, разблокировать.",
+           "Здравствуйте! Аккаунт заморожен, а он мне нужен для работы и связи. Если кому-то писал "
+           "зря — прошу прощения, больше так не буду. Посмотрите, пожалуйста, ещё раз."],
+    "en": ["Hi, my account got frozen and I think it's a mistake. I use Telegram for work. If any "
+           "of my messages bothered someone, I'm sorry, from now on I'll only write to people who "
+           "know me. Please take another look.",
+           "Hello. Not sure why my account was frozen, I use it to keep in touch for work. If I "
+           "wrote to someone who didn't want it, I apologize and won't do it again. Could you "
+           "please lift the restriction?"],
+    "es": ["Hola. Me congelaron la cuenta y creo que es un error. Uso Telegram para el trabajo. "
+           "Si algún mensaje molestó a alguien, lo siento, desde ahora solo escribo a quien me "
+           "conoce. Por favor, revisen mi cuenta.",
+           "Buenas. No entiendo por qué congelaron mi cuenta, la necesito para trabajar. Si le "
+           "escribí a alguien que no quería, pido disculpas y no se repetirá. ¿Me ayudan a "
+           "desbloquearla?"],
+    "pt": ["Olá. Minha conta foi congelada e acho que foi um erro. Uso o Telegram para trabalho. "
+           "Se alguma mensagem incomodou alguém, peço desculpas, daqui pra frente só escrevo para "
+           "quem me conhece. Por favor, revisem."],
+    "uz": ["Assalomu alaykum. Akkauntim muzlatildi, menimcha bu xato. Telegramdan ish uchun "
+           "foydalanaman. Agar kimgadir xabarim yoqmagan bo'lsa, uzr so'rayman, endi faqat "
+           "tanishlarimga yozaman. Iltimos, tekshirib ko'ring."],
+}
+
+
+def _log(msg: str) -> None:
+    print(f"[appeal] {msg}", flush=True)
+
+
+# ---------- язык и текст ----------
+
+def detect_lang(texts: list[str], country: str | None) -> str:
+    """Язык переписки номера; без переписки — язык страны, иначе английский."""
+    joined = " ".join(t for t in texts if t)
+    letters = [ch for ch in joined if ch.isalpha()]
+    if len(letters) >= 20:
+        cyr = sum(1 for ch in letters if "а" <= ch.lower() <= "я" or ch.lower() == "ё")
+        if cyr / len(letters) > 0.5:
+            return "ru"
+        low = f" {joined.lower()} "
+        if re.search(r"[ñ¿¡]| hola | gracias | usted | por favor ", low):
+            return "es"
+        if re.search(r"[ãõ]| obrigad| você ", low):
+            return "pt"
+        return "en"
+    return _COUNTRY_LANG.get((country or "").lower(), "en")
+
+
+def account_lang(conn, acc: dict) -> str:
+    rows = conn.execute("SELECT text FROM messages WHERE account_id=? AND direction='out' "
+                        "AND COALESCE(text,'')<>'' ORDER BY id DESC LIMIT 15", (acc["id"],)).fetchall()
+    country = acc.get("country")
+    if not country:
+        import phone_geo
+        country = phone_geo.detect(acc.get("phone"))
+    return detect_lang([r["text"] for r in rows], country)
+
+
+def appeal_text(lang: str, acc: dict | None = None) -> str:
+    """Короткий человеческий текст апелляции. Каждый раз новый; никогда не бросает."""
+    pool = _FALLBACK.get(lang) or _FALLBACK["en"]
+    try:
+        import config
+        from agent import llm
+        spec = config.MODEL
+        if not llm.available(spec):
+            return random.choice(pool)
+        name = ((acc or {}).get("first_name") or (acc or {}).get("label") or "").strip()
+        out = llm.text(
+            spec,
+            system=(
+                f"Ты обычный человек, чей Telegram-аккаунт заморозили. Напиши обращение в поддержку "
+                f"Telegram на {_LANG_NAME.get(lang, 'английском')} языке, 2–4 коротких предложения, "
+                "разговорно и вежливо, как пишут с телефона: без канцелярита, без списков, без эмодзи, "
+                "без кавычек. Смысл: считаешь заморозку ошибкой, пользуешься Telegram для работы и "
+                "общения; если кому-то сообщения показались лишними — извиняешься и дальше пишешь "
+                "только знакомым или тем, кто написал сам; просишь проверить и снять ограничение. "
+                "НЕ выдумывай фактов (что взломали, что никому не писал, что кто-то другой пользовался). "
+                "Формулировки каждый раз свои. Верни только текст обращения."
+            ),
+            messages=[{"role": "user", "content": f"Имя (можно не упоминать): {name or '—'}. "
+                                                   f"Вариант №{random.randint(1, 999)}."}],
+            max_tokens=250, timeout=20.0,
+        )
+        out = " ".join((out or "").split()).strip('"«» ')
+        return out if 40 <= len(out) <= 700 else random.choice(pool)
+    except Exception as e:  # noqa: BLE001
+        _log(f"текст через LLM не вышел: {e}")
+        return random.choice(pool)
+
+
+# ---------- разбор ответов бота ----------
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^\w\s']", " ", (s or "").lower()).strip()
+
+
+def pick_button(labels: list[str]) -> int | None:
+    """Индекс кнопки, ведущей к апелляции, или None."""
+    best, best_score = None, 0
+    for i, lab in enumerate(labels):
+        n = _norm(lab)
+        if not n:
+            continue
+        words = n.split()
+        if any(n == x or n.startswith(x + " ") for x in _NO) and not any(m in n for m in _GO_LONG):
+            continue
+        score = 0
+        if any(m in n for m in _GO_LONG):
+            score = 2
+        elif n in _GO_SHORT or (words and words[0] in _GO_SHORT):
+            score = 1
+        if score > best_score:
+            best, best_score = i, score
+    return best
+
+
+def asks_text(text: str) -> bool:
+    low = (text or "").lower()
+    return any(m in low for m in _ASK_TEXT)
+
+
+def is_done(text: str) -> bool:
+    low = (text or "").lower()
+    return any(m in low for m in _DONE)
+
+
+def is_free(text: str) -> bool:
+    low = (text or "").lower()
+    return any(m in low for m in _FREE)
+
+
+def find_link(text: str, buttons: list) -> str | None:
+    for b in buttons:
+        url = getattr(b, "url", None)
+        if url and "spambot" not in url.lower():
+            return url
+    for m in _URL.findall(text or ""):
+        if "spambot" not in m.lower():
+            return m
+    return None
+
+
+def _web_button(buttons: list) -> bool:
+    """Кнопка-мини-приложение (WebView) или ссылка: в ней капча/форма — руками."""
+    for b in buttons:
+        raw = getattr(b, "button", None)
+        if type(raw).__name__ in ("KeyboardButtonWebView", "KeyboardButtonSimpleWebView",
+                                  "KeyboardButtonUrl", "KeyboardButtonUrlAuth"):
+            return True
+    return False
+
+
+# ---------- диалог ----------
+
+async def _pause(lo: float = 4, hi: float = 14) -> None:
+    await asyncio.sleep(random.uniform(lo, hi))
+
+
+async def _typing(client, seconds: float) -> None:
+    try:
+        async with client.action(BOT, "typing"):
+            await asyncio.sleep(seconds)
+    except Exception:  # noqa: BLE001 — статус «печатает» не обязателен
+        await asyncio.sleep(seconds)
+
+
+async def _wait_bot(client, seen: set, timeout: float = 25.0):
+    """Ждём новое/изменённое сообщение бота. Возвращает Message или None."""
+    loop = asyncio.get_event_loop()
+    end = loop.time() + timeout
+    while loop.time() < end:
+        await asyncio.sleep(2.5)
+        msgs = await client.get_messages(BOT, limit=4)
+        for m in msgs:                      # от новых к старым
+            if m.out:
+                continue
+            sig = (m.id, m.message or "", len(m.buttons or []))
+            if sig not in seen:
+                seen.add(sig)
+                return m
+    return None
+
+
+async def run_appeal(client, text_fn) -> dict:
+    """Пройти диалог с @SpamBot. text_fn() -> str даёт текст апелляции (зовётся один раз,
+    только когда бот просит описать). Возвращает {status, transcript, link, text}."""
+    tr: list[str] = []
+    seen: set = set()
+    for m in await client.get_messages(BOT, limit=4):
+        seen.add((m.id, m.message or "", len(m.buttons or [])))
+    sent_text = None
+
+    async def say(msg: str) -> None:
+        await _typing(client, random.uniform(1.5, 3.5) if len(msg) < 10
+                      else min(40.0, 3 + len(msg) / random.uniform(9, 14)))
+        await client.send_message(BOT, msg)
+        tr.append(f"› {msg}")
+
+    def result(status: str, link: str | None = None) -> dict:
+        return {"status": status, "transcript": "\n".join(tr), "link": link, "text": sent_text}
+
+    await _pause(2, 6)
+    await say("/start")
+    for _ in range(MAX_STEPS):
+        m = await _wait_bot(client, seen)
+        if m is None:
+            return result("sent" if sent_text else "failed")
+        body = m.message or ""
+        buttons = [b for row in (m.buttons or []) for b in row]
+        labels = [b.text for b in buttons]
+        tr.append(f"‹ {body}" + (f"\n  [{' | '.join(labels)}]" if labels else ""))
+
+        if sent_text:
+            # После нашего текста бот благодарит / говорит «передали модераторам».
+            return result("sent")
+        if is_free(body) and not buttons:
+            return result("already_ok")
+        idx = pick_button(labels)
+        if idx is not None and not _web_button([buttons[idx]]):
+            await _pause(3, 9)
+            await buttons[idx].click()
+            tr.append(f"› [нажал: {labels[idx]}]")
+            continue
+        if asks_text(body):
+            await _pause(5, 15)
+            sent_text = text_fn()
+            await say(sent_text)
+            continue
+        link = find_link(body, buttons)
+        if link or _web_button(buttons):
+            return result("needs_human", link)
+        if is_done(body):
+            return result("sent")
+        return result("needs_human")
+    return result("needs_human")
+
+
+# ---------- учёт ----------
+
+def frozen_since(conn, acc_id: int) -> str | None:
+    """Когда номер заморожен (первое «❄️ Заморожен» после последней разморозки).
+    accounts.frozen_at не годится: его переписывают при каждой проверке."""
+    r = conn.execute(
+        "SELECT MIN(ts) t FROM events WHERE account_id=? AND title LIKE '❄️ Заморожен%' "
+        "AND ts > COALESCE((SELECT MAX(ts) FROM events WHERE account_id=? "
+        "AND title LIKE '✅ Разморожен%'), '')", (acc_id, acc_id)).fetchone()
+    return r["t"] if r and r["t"] else None
+
+
+def _save(acc: dict, res: dict, how: str) -> None:
+    with database.get_conn() as conn:
+        conn.execute("UPDATE accounts SET appeal_at=datetime('now'), appeal_status=?, appeal_log=? "
+                     "WHERE id=?", (res["status"], (res["transcript"] or "")[:8000], acc["id"]))
+        who = acc.get("label") or acc.get("phone") or f"#{acc['id']}"
+        title, level = {
+            "sent": (f"📨 Апелляция подана ({how}): «{who}»", "info"),
+            "already_ok": (f"✅ @SpamBot: ограничений нет — «{who}»", "good"),
+            "needs_human": (f"✋ Апелляция требует рук: «{who}»", "warn"),
+        }.get(res["status"], (f"⚠️ Апелляция не прошла: «{who}»", "warn"))
+        text = res.get("link") and f"Бот отправил на форму: {res['link']}" or \
+            (res.get("text") or (res["transcript"] or "")[-400:])
+        database.add_event(conn, "ban", title, text, level=level, account_id=acc["id"])
+
+
+def draft(acc_id: int) -> dict:
+    """Черновик текста для кнопки в карточке: владелец правит его и отправляет сам."""
+    with database.get_conn() as conn:
+        row = conn.execute("SELECT * FROM accounts WHERE id=?", (acc_id,)).fetchone()
+        if not row:
+            return {"ok": False, "error": "аккаунт не найден"}
+        acc = dict(row)
+        lang = account_lang(conn, acc)
+        since = frozen_since(conn, acc_id) or acc.get("frozen_at")
+    return {"ok": True, "lang": lang, "text": appeal_text(lang, acc), "frozen_since": since,
+            "appeal_at": acc.get("appeal_at"), "appeal_status": acc.get("appeal_status"),
+            "appeal_log": acc.get("appeal_log")}
+
+
+def appeal_account(acc_id: int, how: str = "вручную", force: bool = False,
+                   text: str | None = None) -> dict:
+    """Подать апелляцию одного номера (блокирующе, до ~4 мин). Зовётся из потока.
+    text — готовый текст владельца; без него сгенерируем на языке переписки."""
+    with database.get_conn() as conn:
+        row = conn.execute("SELECT * FROM accounts WHERE id=?", (acc_id,)).fetchone()
+        if not row:
+            return {"ok": False, "error": "аккаунт не найден"}
+        acc = dict(row)
+        if not acc.get("tg_session"):
+            return {"ok": False, "error": "у аккаунта нет сессии"}
+        if acc.get("appeal_at") and not force:
+            last = datetime.strptime(acc["appeal_at"][:19], "%Y-%m-%d %H:%M:%S")
+            if datetime.utcnow() - last < timedelta(days=REPEAT_DAYS):
+                days = (datetime.utcnow() - last).days
+                return {"ok": False, "error": f"апелляцию уже подавали {acc['appeal_at'][:16]} UTC "
+                                              f"({days} дн. назад, статус: {acc.get('appeal_status')}). "
+                                              f"Повторно — не раньше чем через {REPEAT_DAYS} дн.",
+                        "transcript": acc.get("appeal_log")}
+        lang = account_lang(conn, acc)
+
+    def text_fn() -> str:
+        return (text or "").strip() or appeal_text(lang, acc)
+
+    try:
+        res = _run_with_client(acc, lambda c: run_appeal(c, text_fn))
+    except Exception as e:  # noqa: BLE001
+        _log(f"#{acc_id}: {type(e).__name__}: {e}")
+        return {"ok": False, "error": f"не удалось связаться с @SpamBot: {e}"}
+    _save(acc, res, how)
+    _log(f"#{acc_id} [{lang}] {how}: {res['status']}")
+    return {"ok": True, "lang": lang, **res}
+
+
+def _run_with_client(acc: dict, make_coro):
+    """Через клиента слушателя (второго подключения не создаём); если номер не в
+    слушателе — арендованный build_client (session_lease забирает номер у слушателя)."""
+    from channels import listener
+    loop, client = listener._LOOP, listener.CLIENTS.get(acc["id"])
+    if loop is not None and client is not None:
+        return asyncio.run_coroutine_threadsafe(make_coro(client), loop).result(timeout=300)
+
+    async def _own():
+        from telethon.sessions import StringSession
+        from channels.telegram import build_client
+        c = build_client(StringSession(acc["tg_session"]), acc.get("proxy"),
+                         acc.get("api_id"), acc.get("api_hash"), account_id=acc["id"])
+        await c.connect()
+        try:
+            if not await c.is_user_authorized():
+                raise RuntimeError("сессия не авторизована")
+            return await make_coro(c)
+        finally:
+            await c.disconnect()
+    return asyncio.run(_own())
+
+
+# ---------- автоподача ----------
+
+# Грубый UTC-сдвиг страны: подаём только днём по времени номера.
+_TZ = {"us": -6, "co": -5, "mx": -6, "br": -3, "ar": -3, "pe": -5, "cl": -4, "ve": -4,
+       "ru": 3, "by": 3, "ua": 2, "kz": 5, "uz": 5, "kg": 6, "gb": 0, "de": 1, "pl": 1,
+       "tr": 3, "in": 5, "id": 7, "vn": 7, "th": 7, "ph": 8}
+
+
+def _local_hour(country: str | None) -> int:
+    return (datetime.utcnow().hour + _TZ.get((country or "").lower(), 3)) % 24
+
+
+def due_accounts(conn) -> list[dict]:
+    """Замороженные дольше AUTO_AFTER_HOURS, без апелляции за REPEAT_DAYS, живые, не родные."""
+    rows = conn.execute(
+        "SELECT * FROM accounts WHERE frozen_at IS NOT NULL AND status<>'archived' "
+        "AND COALESCE(protected,0)=0 AND COALESCE(session_alive,1)<>0 "
+        "AND COALESCE(tg_session,'')<>'' "
+        f"AND (appeal_at IS NULL OR appeal_at < datetime('now','-{REPEAT_DAYS} day'))").fetchall()
+    out = []
+    for r in rows:
+        since = frozen_since(conn, r["id"]) or r["frozen_at"]
+        if since and since[:19] <= (datetime.utcnow() - timedelta(hours=AUTO_AFTER_HOURS)
+                                    ).strftime("%Y-%m-%d %H:%M:%S"):
+            out.append(dict(r))
+    out.sort(key=lambda a: frozen_since(conn, a["id"]) or "")
+    return out
+
+
+def tick() -> str | None:
+    """Один проход автоподачи (раз в ~30 мин): максимум ОДНА апелляция."""
+    with database.get_conn() as conn:
+        if (database.get_setting(conn, "appeal_auto", "1") or "1") == "0":
+            return None
+        n24 = conn.execute("SELECT COUNT(*) n FROM accounts WHERE appeal_at >= "
+                           "datetime('now','-1 day')").fetchone()["n"]
+        if n24 >= DAILY_CAP:
+            return None
+        last = conn.execute("SELECT MAX(appeal_at) t FROM accounts").fetchone()["t"]
+        gap = int(database.get_setting(conn, "appeal_next_gap_min", "60") or 60)
+        if last and last[:19] > (datetime.utcnow() - timedelta(minutes=gap)).strftime("%Y-%m-%d %H:%M:%S"):
+            return None
+        cands = [a for a in due_accounts(conn) if 10 <= _local_hour(a.get("country")) < 21]
+        if not cands:
+            return None
+        # следующий зазор между номерами — случайный, чтобы не было ровного шага
+        database.set_setting(conn, "appeal_next_gap_min", str(random.randint(50, 150)))
+    acc = cands[0]
+    res = appeal_account(acc["id"], how="авто")
+    return f"#{acc['id']}: {res.get('status') or res.get('error')}"

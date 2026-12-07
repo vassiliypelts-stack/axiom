@@ -4040,6 +4040,45 @@ def _invite_links_scheduler() -> None:
         time.sleep(60)
 
 
+def _appeal_scheduler() -> None:
+    """Автоапелляция замороженных номеров (channels/appeal): если за 72 ч после заморозки
+    владелец не подал сам — подаём по одной, не чаще ~раза в час и не больше 5 в сутки."""
+    import time
+    time.sleep(300)   # дать слушателю подключить аккаунты
+    while True:
+        try:
+            from channels import appeal
+            r = appeal.tick()
+            if r:
+                print(f"[appeal] авто: {r}")
+        except Exception as e:  # noqa: BLE001 — фоновый тик не должен ронять пульт
+            print(f"[appeal] {e}")
+        time.sleep(1800)
+
+
+@app.get("/api/account/{acc_id}/appeal")
+async def account_appeal_draft(acc_id: int) -> JSONResponse:
+    """Черновик апелляции (на языке переписки) + прошлая попытка — для карточки."""
+    import asyncio
+    from channels import appeal
+    r = await asyncio.to_thread(appeal.draft, acc_id)
+    return JSONResponse(r, status_code=200 if r.get("ok") else 404)
+
+
+@app.post("/api/account/{acc_id}/appeal")
+async def account_appeal(acc_id: int, request: Request) -> JSONResponse:
+    """Подать апелляцию через @SpamBot с серверной сессии (до ~4 мин). Тело: {text}."""
+    import asyncio
+    from channels import appeal
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    r = await asyncio.to_thread(appeal.appeal_account, acc_id, "вручную", False,
+                                (body or {}).get("text"))
+    return JSONResponse(r, status_code=200 if r.get("ok") else 400)
+
+
 @app.get("/api/invite_links")
 def invite_links_list() -> JSONResponse:
     """Личные ссылки аккаунтов в «Прогрессивные» и сколько по каждой вступило."""
@@ -4142,6 +4181,7 @@ def _start_scheduler() -> None:
     threading.Thread(target=_boost_scheduler, daemon=True).start()
     threading.Thread(target=_group_post_scheduler, daemon=True).start()
     threading.Thread(target=_invite_links_scheduler, daemon=True).start()
+    threading.Thread(target=_appeal_scheduler, daemon=True).start()
     threading.Thread(target=_wa_supervisor, daemon=True).start()
     # многоаккаунтный слушатель входящих: держит подключёнными все боевые/прогреваемые
     # аккаунты и пишет ответы клиентов в «Диалоги» (авто-ответ — только с активных).

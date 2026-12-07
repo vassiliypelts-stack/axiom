@@ -438,6 +438,11 @@ _EXTRA_ACCOUNT_COLS = {
     # protected целиком значило бы пустить личный Telegram в холодную рассылку.
     # Решение владельца 30.09.2026: 967 шлёт холодную в WA, пока не привязан 989.
     "wa_cold_ok": "INTEGER",
+    # Апелляция заморозки через @SpamBot (channels/appeal.py): когда подана, чем кончилась
+    # (sent|needs_human|already_ok|failed) и переписка с ботом — для карточки.
+    "appeal_at": "TEXT",
+    "appeal_status": "TEXT",
+    "appeal_log": "TEXT",
 }
 
 

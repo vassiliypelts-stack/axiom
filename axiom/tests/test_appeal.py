@@ -1,0 +1,96 @@
+"""Offline: the @SpamBot appeal picks the right button, language and stops on a web form."""
+import asyncio
+import unittest
+from unittest.mock import patch
+
+from channels import appeal as ap
+
+
+class Btn:
+    def __init__(self, text, owner, url=None, kind="KeyboardButtonCallback"):
+        self.text, self.url, self._owner = text, url, owner
+        self.button = type(kind, (), {})()
+
+    async def click(self):
+        self._owner.clicked.append(self.text)
+        self._owner.advance()
+
+
+class Msg:
+    def __init__(self, mid, text, buttons=None, out=False):
+        self.id, self.message, self.out = mid, text, out
+        self.buttons = buttons
+
+
+class FakeBot:
+    """Сценарий: список (текст, [кнопки]) — бот отвечает по шагу на каждое наше действие."""
+    def __init__(self, script):
+        self.script, self.step, self.msgs, self.sent, self.clicked = script, -1, [], [], []
+
+    def advance(self):
+        self.step += 1
+        if self.step < len(self.script):
+            text, labels = self.script[self.step]
+            btns = [[Btn(l, self) if isinstance(l, str) else Btn(l[0], self, l[1], l[2])]
+                    for l in labels] or None
+            self.msgs.insert(0, Msg(100 + self.step, text, btns))
+
+    async def send_message(self, _peer, text):
+        self.sent.append(text)
+        self.advance()
+
+    async def get_messages(self, _peer, limit=4):
+        return self.msgs[:limit]
+
+    def action(self, *_a):
+        class _Ctx:
+            async def __aenter__(s): return s
+            async def __aexit__(s, *e): return False
+        return _Ctx()
+
+
+def run(bot):
+    async def fast(*_a, **_k):
+        return None
+    with patch.object(ap, "_pause", fast), patch.object(ap.asyncio, "sleep", fast):
+        return asyncio.run(ap.run_appeal(bot, lambda: "Здравствуйте, это ошибка"))
+
+
+class AppealTest(unittest.TestCase):
+    def test_pick_button_prefers_mistake_over_no(self):
+        self.assertEqual(ap.pick_button(["No, never mind", "This is a mistake"]), 1)
+        self.assertEqual(ap.pick_button(["Нет", "Да"]), 1)
+        self.assertIsNone(ap.pick_button(["Cool, thanks"]))
+
+    def test_language_follows_chat_then_country(self):
+        self.assertEqual(ap.detect_lang(["Здравствуйте, мы проект из Крыма, удобно созвониться?"], "us"), "ru")
+        self.assertEqual(ap.detect_lang(["Hello there, are you free for a call tomorrow?"], "co"), "en")
+        self.assertEqual(ap.detect_lang([], "co"), "es")
+        self.assertEqual(ap.detect_lang([], "us"), "en")
+
+    def test_full_dialog_sends_text(self):
+        bot = FakeBot([
+            ("Your account is frozen.", ["This is a mistake", "Never mind"]),
+            ("Please describe what happened in detail.", []),
+            ("Thank you! Your appeal was submitted to moderators.", []),
+        ])
+        r = run(bot)
+        self.assertEqual(r["status"], "sent")
+        self.assertEqual(bot.clicked, ["This is a mistake"])
+        self.assertEqual(bot.sent, ["/start", "Здравствуйте, это ошибка"])
+
+    def test_web_form_stops_for_human(self):
+        bot = FakeBot([("Your account is frozen. Submit an appeal:",
+                        [("Submit appeal", "https://telegram.org/appeal?x=1", "KeyboardButtonUrl")])])
+        r = run(bot)
+        self.assertEqual(r["status"], "needs_human")
+        self.assertIn("telegram.org/appeal", r["link"])
+        self.assertEqual(bot.sent, ["/start"])
+
+    def test_no_limits(self):
+        r = run(FakeBot([("Good news, no limits are currently applied to your account.", [])]))
+        self.assertEqual(r["status"], "already_ok")
+
+
+if __name__ == "__main__":
+    unittest.main()

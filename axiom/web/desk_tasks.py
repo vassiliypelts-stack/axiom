@@ -72,7 +72,23 @@ VOICE_MAX = 15         # последних голосовых расшифро�
 VOICE_MAX_SEC = 600    # длиннее 10 минут не расшифровываем
 
 
-async def _tg_history(acc_id: int, row: dict, limit: int = HIST_LIMIT) -> list[dict]:
+async def _tg_find_chat(acc_ids: list[int], row: dict) -> tuple[int | None, list[dict]]:
+    """С какого из наших номеров с человеком реально переписывались в Telegram.
+    Берём номер с самой длинной перепиской и только по нему расшифровываем голосовые."""
+    best, best_n = None, 0
+    for acc in acc_ids:
+        try:
+            n = len(await _tg_history(acc, row, transcribe=False))
+        except Exception:  # noqa: BLE001 — на этом номере чата нет / не резолвится
+            continue
+        if n > best_n:
+            best, best_n = acc, n
+    if best is None:
+        return None, []
+    return best, await _tg_history(best, row)
+
+
+async def _tg_history(acc_id: int, row: dict, limit: int = HIST_LIMIT, transcribe: bool = True) -> list[dict]:
     """Последние сообщения чата с человеком, голосовые — с расшифровкой. Старые сверху."""
     from channels import listener
     from channels.telegram import _resolve_entity
@@ -92,6 +108,8 @@ async def _tg_history(acc_id: int, row: dict, limit: int = HIST_LIMIT) -> list[d
         out.append(item)
         if voice:
             voices.append((item, m))
+    if not transcribe:
+        return out
     voices = voices[-VOICE_MAX:]
     with database.get_conn() as conn:
         cache = {r["msg_id"]: r["text"] for r in conn.execute(
@@ -257,15 +275,29 @@ def draft(data: dict = Body(...)) -> JSONResponse:
     channel = data.get("channel") or "telegram"
     acc_id = int(data.get("account_id") or 0) or _last_account_for(c["id"], channel)
     hist, src = db_hist, "база Аксиома"
-    if channel == "telegram" and acc_id:
-        from channels import listener
-        if acc_id in listener.CLIENTS and listener._LOOP is not None:
-            try:
-                tg = asyncio.run_coroutine_threadsafe(_tg_history(acc_id, c), listener._LOOP).result(timeout=180)
+    from channels import listener
+    if listener._LOOP is not None and (c.get("username") or c.get("tg_user_id") or c.get("phone")):
+        # Сначала выбранный номер (если пишем в Telegram), потом тот, где уже говорили,
+        # потом остальные номера команды, подключённые слушателем. Читаем Telegram и
+        # когда пишем в WhatsApp: там контекст и «ты»/«вы», WhatsApp истории не отдаёт.
+        with database.get_conn() as conn:
+            team = [a["id"] for a in _team(conn, camp["id"]) if a["tg"]]
+            last_tg = _last_account(conn, c["id"], "telegram")
+        order = ([acc_id] if channel == "telegram" and acc_id else []) + ([last_tg] if last_tg else []) + team
+        cands = [a for i, a in enumerate(order) if a in listener.CLIENTS and a not in order[:i]]
+        try:
+            acc_tg, tg = asyncio.run_coroutine_threadsafe(_tg_find_chat(cands, c), listener._LOOP).result(timeout=240)
+            if tg:
                 hist = sorted(tg + [m for m in db_hist if m["wa"]], key=lambda m: m["ts"])
-                src = "чат Telegram" + (" + WhatsApp из базы" if any(m["wa"] for m in db_hist) else "")
-            except Exception as e:  # noqa: BLE001 — нет чата/не резолвится: остаётся база
-                src = f"база Аксиома (Telegram не прочитан: {type(e).__name__})"
+                src = f"чат Telegram (номер #{acc_tg})" + (" + WhatsApp из базы" if any(m["wa"] for m in db_hist) else "")
+        except Exception as e:  # noqa: BLE001 — нет чата/не резолвится: остаётся база
+            src = f"база Аксиома (Telegram не прочитан: {type(e).__name__})"
+    address = {"ty": "Обращайся на «ТЫ» — так решил Василий.",
+               "vy": "Обращайся на «ВЫ» — так решил Василий."}.get(
+        data.get("address") or "",
+        "«Ты» или «вы» — как Василий в переписке. Переписки нет — смотри, как Василий говорит о человеке "
+        "в комментарии («покажу тебе», уменьшительное имя, «приём», скобочки — значит «ты» и по-дружески); "
+        "иначе «вы».")
     name = c.get("person_name") or c.get("name") or ""
 
     def _line(m: dict) -> str:
@@ -283,6 +315,7 @@ def draft(data: dict = Body(...)) -> JSONResponse:
     user = (f"Задача Василия: {t['text']}\nКомментарий Василия (цель): {data.get('comment') or '—'}\n"
             f"Мессенджер: {channel}\nСобеседник: {name}\nСейчас: {datetime.utcnow():%Y-%m-%d %H:%M} UTC\n\n"
             f"Переписка ({src}), старые сверху. Голосовые даны расшифровкой после метки:\n{lines}\n\n"
+            f"ОБРАЩЕНИЕ: {address}\n\n"
             "Сделай по шагам.\n"
             "1. tone — разбери, как ВАСИЛИЙ пишет ИМЕННО ЭТОМУ человеку (только его сообщения и голосовые): "
             "ты или вы, как обращается по имени, длина сообщений, с заглавной или нет, ставит ли точки, "
@@ -304,6 +337,8 @@ def draft(data: dict = Body(...)) -> JSONResponse:
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"агент не ответил: {e}"}, status_code=502)
     insight = f"Стиль Василия с этим человеком: {d.tone.strip()}\nКонтекст переписки: {d.context.strip()}"
+    if data.get("address") in ("ty", "vy"):
+        insight += "\nОбращение: строго на «" + ("ты" if data["address"] == "ty" else "вы") + "» (решение Василия)."
     clean = lambda s: (s or "").replace("**", "").strip()  # noqa: E731
     variants = {"humor": clean(d.humor), "irony": clean(d.irony), "serious": clean(d.serious)}
     return JSONResponse({"text": variants["humor"], "variants": variants, "insight": insight,

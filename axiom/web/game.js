@@ -619,7 +619,8 @@
       <div class="row"><b>Где писать:</b>
         <label><input type="radio" name="gm-ch" value="telegram" ${info.default.channel !== 'whatsapp' ? 'checked' : ''} ${c.tg_ok ? '' : 'disabled'}> Telegram</label>
         <label><input type="radio" name="gm-ch" value="whatsapp" ${info.default.channel === 'whatsapp' ? 'checked' : ''} ${c.wa_ok ? '' : 'disabled'}> WhatsApp</label>
-        <select data-acc></select></div>
+        <select data-acc></select>
+        <select data-addr title="как обращаться к человеку"><option value="">ты/вы — как в переписке</option><option value="ty">на «ты»</option><option value="vy">на «вы»</option></select></div>
       <div class="hist">${hist}</div>
       <div class="row"><button data-draft>✍️ Черновик от агента</button><span class="gm-hint" data-st></span></div>
       <label data-insl style="display:none">Что агент понял из переписки (стиль и контекст — агент держит это весь диалог, можно поправить)</label>
@@ -646,7 +647,7 @@
       $m('[data-draft]').disabled = true;
       try { const d = await Promise.race([
               post('/api/desk/draft', {task_id: taskId, comment: $m('[data-cm]').value, channel: ch(),
-                                       account_id: +$m('[data-acc]').value || 0}),
+                                       account_id: +$m('[data-acc]').value || 0, address: $m('[data-addr]').value}),
               new Promise((_, no) => setTimeout(() => no(new Error('агент не ответил за 4 минуты, нажмите ещё раз')), 240000))]);
         $m('[data-tx]').value = d.text;
         // Три варианта тона — кнопками над текстом; правки в поле не трогаем, пока не нажали другой.

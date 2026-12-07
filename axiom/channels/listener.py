@@ -256,8 +256,10 @@ _KNOCK_REFUSAL = re.compile(
 
 
 def _own_knock_campaign(contact_id: int) -> int | None:
-    """Кампания со своим стуком (campaigns.quiet_opener_template), которая
-    постучалась этому контакту и ждёт ответа. Нет такой — None."""
+    """Кампания, которая постучалась этому контакту и ждёт ответа, и на ответ которой
+    должен отвечать её агент, а не общий крымский питч: со своим стуком
+    (campaigns.quiet_opener_template) или с первым сообщением не про крымские
+    комментарии (_knock_pitch_fits). Нет такой — None."""
     from channels.campaign_send import own_knock_template
     with database.get_conn() as conn:
         rows = conn.execute(
@@ -265,9 +267,21 @@ def _own_knock_campaign(contact_id: int) -> int | None:
             "WHERE cc.contact_id=? AND cc.knock_at IS NOT NULL AND cc.sent_at IS NULL "
             "ORDER BY cc.knock_at DESC", (contact_id,)).fetchall()
     for r in rows:
-        if own_knock_template(dict(r)):
+        if own_knock_template(dict(r)) or not _knock_pitch_fits(dict(r)):
             return r["id"]
     return None
+
+
+def _knock_pitch_fits(camp: dict) -> bool:
+    """Общий питч после стука (warmup.KNOCK_PITCH: «Обратил внимание на вас в
+    комментариях в крымских каналах… сообщество… миндальный сад») написан под
+    холодную крымскую кампанию, где человека нашли в комментариях. Годится он только
+    кампании, чьё первое сообщение говорит о том же. 07.12.2026 он ушёл тёплой базе
+    ЭСК (9422): человеку, которого знают лично, «заметил вас в комментариях», а в
+    очереди со стуком ждали ещё «ИИ‑Прорыв» (9411) и та же 9422. Остальным кампаниям
+    на ответ на стук отвечает их собственный агент (ветка «свой стук»)."""
+    tpl = (camp.get("message_template") or "").lower()
+    return "крымск" in tpl and "коммент" in tpl
 
 
 def _should_reply(acc_id: int, contact_id: int | None = None) -> bool:

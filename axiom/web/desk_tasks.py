@@ -375,6 +375,128 @@ def start(data: dict = Body(...)) -> JSONResponse:
     return JSONResponse({"ok": True, "queued": channel == "whatsapp"})
 
 
+# ------------------------------------------------------ дожим молчуна -----
+# Схема Василия 07.12.2026: человек не ответил на сообщение со «Старта» (прочитал
+# и молчит или вовсе не прочитал) — через 6 часов лёгкое «Николай, вы здесь?» с юмором,
+# молчит ещё сутки — второе, с иронией, другое. Дальше тишина. Тексты пишет агент в
+# стиле Василия с этим человеком (contacts.agent_context из черновика). Общая лесенка
+# планировщика сюда не годится: она только для Telegram и написана под холодных.
+NUDGE_STEPS = (6, 24)  # часов: после нашего сообщения, после первого дожима
+
+
+def ensure_nudge_schema(conn) -> None:
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(game_tasks)")}
+    for col, typ in (("nudge_n", "INTEGER DEFAULT 0"), ("nudge_at", "TEXT")):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE game_tasks ADD COLUMN {col} {typ}")
+
+
+def due_nudges(conn, now: datetime | None = None) -> list[dict]:
+    """Задачи, по которым пора дожать: [{task, contact, step, read, history}]."""
+    ensure_schema(conn)
+    ensure_nudge_schema(conn)
+    now = now or datetime.utcnow()
+    camp = desk_campaign(conn)
+    out = []
+    for t in conn.execute("SELECT * FROM game_tasks WHERE started_at IS NOT NULL AND done_day IS NULL "
+                          "AND contact_id IS NOT NULL AND COALESCE(nudge_n,0) < ?", (len(NUDGE_STEPS),)):
+        t = dict(t)
+        c = conn.execute("SELECT * FROM contacts WHERE id=?", (t["contact_id"],)).fetchone()
+        if not c or c["hot_since"]:
+            continue                                   # готов к встрече — дальше Василий
+        cur = database.get_contact_campaign(conn, c["id"])
+        if not cur or cur["id"] != camp["id"]:
+            continue                                   # человека уже ведёт другая кампания
+        if conn.execute("SELECT 1 FROM campaign_paused_contacts WHERE campaign_id=? AND contact_id=?",
+                        (camp["id"], c["id"])).fetchone():
+            continue                                   # «✋ Ручное» — молчим
+        if conn.execute("SELECT 1 FROM messages WHERE contact_id=? AND direction='in' AND ts>=? LIMIT 1",
+                        (c["id"], t["started_at"])).fetchone():
+            continue                                   # ответил — диалог ведёт агент
+        last = conn.execute("SELECT ts, read_at FROM messages WHERE contact_id=? AND direction='out' "
+                            "AND ts>=? ORDER BY id DESC LIMIT 1", (c["id"], t["started_at"])).fetchone()
+        if not last:
+            continue                                   # WhatsApp ещё не доставил первое
+        step = t["nudge_n"] or 0
+        try:
+            hours = (now - datetime.fromisoformat(last["ts"])).total_seconds() / 3600
+        except (TypeError, ValueError):
+            continue
+        if hours < NUDGE_STEPS[step] or not database.outreach_allowed(camp, database.contact_tz(c)):
+            continue
+        hist = [dict(m) for m in conn.execute(
+            "SELECT direction, text, ts FROM messages WHERE contact_id=? ORDER BY id DESC LIMIT 12", (c["id"],))][::-1]
+        out.append({"task": t, "contact": dict(c), "step": step + 1, "read": bool(last["read_at"]),
+                    "history": hist, "campaign": camp})
+    return out
+
+
+def nudge_text(item: dict) -> str | None:
+    """Текст дожима от агента: коротко, с юмором, в стиле Василия. None — не вышло."""
+    import config
+    from agent import llm
+    c, step = item["contact"], item["step"]
+    name = c.get("person_name") or c.get("name") or ""
+    lines = "\n".join(f"{'Василий' if m['direction'] == 'out' else name or 'Собеседник'} "
+                      f"({(m['ts'] or '')[:16]}): {m['text']}" for m in item["history"])
+    seen = ("прочитал и молчит" if item["read"] else "сообщение пока не прочитано (или мы не знаем, прочитано ли)")
+    user = (f"Контекст и стиль Василия с этим человеком:\n{c.get('agent_context') or '—'}\n\n"
+            f"Последняя переписка:\n{lines}\n\n"
+            f"Собеседник {name}: {seen}, ответа нет. Это дожим №{step} из {len(NUDGE_STEPS)}.\n"
+            + ("Напиши ОДНО короткое сообщение в духе «Имя, вы здесь?» — по-доброму, с лёгким юмором, "
+               "чтобы человеку захотелось ответить. " if step == 1 else
+               "Первый дожим уже был (он в переписке выше). Напиши ОДНО короткое сообщение, другое по "
+               "форме, с безобидной самоиронией или иронией над ситуацией, без упрёка и давления, и мягко "
+               "верни к цели. ")
+            + "Обращайся по имени так же, как Василий в переписке (ты или вы — как у него). Одна строка, "
+              "максимум 15 слов, можно один смайлик или «)». Только текст, без кавычек.")
+    try:
+        text = llm.text(config.agent_model(item["campaign"]["id"]),
+                        system=item["campaign"]["agent_prompt"] or DESK_PROMPT,
+                        messages=[{"role": "user", "content": user}], max_tokens=300, timeout=90)
+    except Exception as e:  # noqa: BLE001
+        print(f"[desk-nudge] агент не написал дожим контакту {c['id']}: {e}")
+        return None
+    text = " ".join((text or "").replace("**", "").split()).strip('"«»')
+    return text or None
+
+
+def nudge_tick() -> int:
+    """Раз в тик планировщика пульта: разослать созревшие дожимы. Возвращает, сколько ушло."""
+    with database.get_conn() as conn:
+        items = due_nudges(conn)
+    sent = 0
+    for it in items:
+        t, c = it["task"], it["contact"]
+        text = nudge_text(it)
+        if not text:
+            continue                                   # попробуем на следующем тике
+        acc = t["account_id"]
+        if t["channel"] == "whatsapp":
+            if not c.get("phone"):
+                continue
+            with database.get_conn() as conn:
+                conn.execute("INSERT INTO wa_outbox (campaign_id, contact_id, account_id, phone, parts, is_test) "
+                             "VALUES (?,?,?,?,?,1)", (it["campaign"]["id"], c["id"], acc, c["phone"],
+                                                      json.dumps([text], ensure_ascii=False)))
+        else:
+            from channels import listener
+            if not c.get("tg_user_id") or acc not in listener.CLIENTS:
+                continue
+            ids = listener.send_via_listener(acc, int(c["tg_user_id"]), [text])
+            if not ids:
+                continue
+            with database.get_conn() as conn:
+                database.add_message(conn, c["id"], "out", text, intent=None, account_id=acc, tg_msg_ids=ids)
+        with database.get_conn() as conn:
+            conn.execute("UPDATE game_tasks SET nudge_n=?, nudge_at=? WHERE id=?", (it["step"], _now(), t["id"]))
+            database.add_event(conn, "scheduler", f"⏰ Дожим №{it['step']} по задаче: {c.get('name') or c['id']}",
+                               text, level="good", contact_id=c["id"], campaign_id=it["campaign"]["id"],
+                               account_id=acc)
+        sent += 1
+    return sent
+
+
 # ------------------------------------------------------- прогресс задачи -----
 def progress(conn, task: dict) -> dict | None:
     """Шаги задачи после «Старта»: написал → ответил → готов к встрече → выполнено."""

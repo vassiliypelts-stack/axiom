@@ -98,5 +98,48 @@ class DeskDraftTests(unittest.TestCase):
         self.assertIn("Стиль Василия с этим человеком: на ты", ctx)
 
 
+    def _started(self, hours_ago):
+        with database.get_conn() as conn:
+            desk_tasks.ensure_nudge_schema(conn)
+            camp = desk_tasks.desk_campaign(conn)
+            conn.execute("UPDATE contacts SET tg_user_id=777 WHERE id=?", (self.cid,))
+            conn.execute("INSERT INTO campaign_contacts(campaign_id,contact_id,account_id,sent_at) "
+                         "VALUES (?,?,?,datetime('now'))", (camp["id"], self.cid, self.acc))
+            conn.execute("UPDATE game_tasks SET started_at=datetime('now',?), channel='telegram', account_id=? "
+                         "WHERE id=?", (f"-{hours_ago} hours", self.acc, self.tid))
+            conn.execute("INSERT INTO messages(contact_id,direction,text,ts,account_id) "
+                         "VALUES (?,'out','олег, привет)',datetime('now',?),?)",
+                         (self.cid, f"-{hours_ago} hours", self.acc))
+
+    def test_silent_person_gets_two_humorous_nudges_then_silence(self):
+        self._started(7)
+        with patch.object(database, "outreach_allowed", return_value=True), \
+                patch("agent.llm.text", side_effect=["Олег, ты тут? 🙂", "Олег, я уже начал волноваться)"]) as llm, \
+                patch("channels.listener.send_via_listener", return_value=[11]) as send:
+            self.assertEqual(desk_tasks.nudge_tick(), 1)
+            self.assertIn("дожим №1", llm.call_args.kwargs["messages"][0]["content"])
+            self.assertEqual(desk_tasks.nudge_tick(), 0)            # 6 часов ещё не прошло
+            with database.get_conn() as conn:                       # прошли сутки после дожима
+                conn.execute("UPDATE messages SET ts=datetime('now','-25 hours') WHERE text LIKE 'Олег, ты тут%'")
+                conn.execute("UPDATE messages SET ts=datetime('now','-40 hours') WHERE text='олег, привет)'")
+                conn.execute("UPDATE game_tasks SET started_at=datetime('now','-40 hours')")
+            self.assertEqual(desk_tasks.nudge_tick(), 1)
+            with database.get_conn() as conn:
+                conn.execute("UPDATE messages SET ts=datetime('now','-90 hours')")
+            self.assertEqual(desk_tasks.nudge_tick(), 0)            # два дожима — тишина
+        self.assertEqual(send.call_args_list[0].args, (self.acc, 777, ["Олег, ты тут? 🙂"]))
+
+    def test_no_nudge_after_reply_or_before_six_hours(self):
+        self._started(3)
+        with patch.object(database, "outreach_allowed", return_value=True):
+            with database.get_conn() as conn:
+                self.assertEqual(desk_tasks.due_nudges(conn), [])
+                conn.execute("UPDATE messages SET ts=datetime('now','-7 hours')")
+                conn.execute("UPDATE game_tasks SET started_at=datetime('now','-7 hours')")
+                self.assertEqual(len(desk_tasks.due_nudges(conn)), 1)
+                conn.execute("INSERT INTO messages(contact_id,direction,text) VALUES (?,'in','да, тут')", (self.cid,))
+                self.assertEqual(desk_tasks.due_nudges(conn), [])
+
+
 if __name__ == "__main__":
     unittest.main()

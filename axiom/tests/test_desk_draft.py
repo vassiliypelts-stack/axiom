@@ -38,6 +38,7 @@ class FakeClient:
 
 class DeskDraftTests(unittest.TestCase):
     def setUp(self):
+        desk_tasks._TG_CACHE.clear()
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         p = patch.object(config, "DB_PATH", Path(self.tmp.name) / "test.db")
@@ -88,8 +89,12 @@ class DeskDraftTests(unittest.TestCase):
             self.assertIn("НА РАВНЫХ", prompt)
             self.assertIn("ВЫГОДА", prompt)
             # второй черновик не платит Deepgram за то же голосовое
-            desk_tasks.draft({"task_id": self.tid, "channel": "telegram", "account_id": self.acc})
+            d2 = json.loads(desk_tasks.draft({"task_id": self.tid, "channel": "telegram", "account_id": self.acc}).body)
             self.assertEqual(len(stt_calls), 1)
+            # переписка та же — разбор стиля берётся из кэша, модели не шлём всю историю заново
+            self.assertTrue(d2["cached"])
+            self.assertIs(llm.call_args.kwargs["output_format"], desk_tasks.DeskVariants)
+            self.assertIn("с маленькой буквы", llm.call_args.kwargs["messages"][0]["content"])
         self.assertEqual(list((Path(self.tmp.name) / "media").iterdir()), [])   # файл голоса удалён
 
         async def send(acc, row, parts):

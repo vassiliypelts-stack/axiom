@@ -662,7 +662,7 @@
         setTimeout(autosave);
         $m('[data-ins]').value = d.insight || ''; $m('[data-ins]').style.display = $m('[data-insl]').style.display = '';
         $m('[data-st]').textContent = `прочитал ${d.messages} сообщ. (${d.source})` +
-          (d.voices ? `, голосовых ${d.voices_heard} из ${d.voices}` : '') + ' — поправьте, если нужно'; }
+          (d.voices ? `, голосовых ${d.voices_heard} из ${d.voices}` : '') + (d.cached ? ' · разбор стиля из кэша' : '') + ' — поправьте, если нужно'; }
       catch (e) { $m('[data-st]').textContent = 'Ошибка: ' + e.message; }
       $m('[data-draft]').disabled = false;
     };

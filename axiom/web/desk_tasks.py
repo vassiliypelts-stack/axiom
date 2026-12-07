@@ -23,7 +23,9 @@ notify_hot шлёт Василию личку, hot_since ставит бота �
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import time
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body
@@ -60,6 +62,16 @@ def ensure_schema(conn) -> None:
     # Deepgram заново и не ждёт минуту.
     conn.execute("CREATE TABLE IF NOT EXISTS desk_voice_cache (account_id INTEGER, peer_id INTEGER, "
                  "msg_id INTEGER, text TEXT, PRIMARY KEY (account_id, peer_id, msg_id))")
+    # Разбор переписки (стиль Василия + контекст) по человеку. Пока переписка та же
+    # (hist_hash), повторный черновик не шлёт модели всю историю и не разбирает заново.
+    conn.execute("CREATE TABLE IF NOT EXISTS desk_insight (contact_id INTEGER PRIMARY KEY, hist_hash TEXT, "
+                 "tone TEXT, context TEXT, ts TEXT DEFAULT (datetime('now')))")
+
+
+# Переписка из Telegram в памяти: «Черновик» жмут несколько раз подряд (другой
+# комментарий, другой тон) — перечитывать чат на всех номерах каждый раз незачем.
+TG_CACHE_SEC = 900
+_TG_CACHE: dict[int, tuple[float, int | None, list[dict]]] = {}
 
 
 # ---------------------------------------------------- переписка из Telegram -----
@@ -140,6 +152,12 @@ async def _tg_history(acc_id: int, row: dict, limit: int = HIST_LIMIT, transcrib
 
     await asyncio.gather(*(_one(i, m) for i, m in voices))
     return out
+
+
+class DeskVariants(BaseModel):
+    humor: str = Field(description="Вариант с юмором. 1–3 строки, каждая уйдёт отдельным сообщением.")
+    irony: str = Field(description="Вариант с лёгкой иронией. 1–3 строки.")
+    serious: str = Field(description="Серьёзный вариант, по делу, без шуток. 1–3 строки.")
 
 
 class DeskDraft(BaseModel):
@@ -286,7 +304,12 @@ def draft(data: dict = Body(...)) -> JSONResponse:
         order = ([acc_id] if channel == "telegram" and acc_id else []) + ([last_tg] if last_tg else []) + team
         cands = [a for i, a in enumerate(order) if a in listener.CLIENTS and a not in order[:i]]
         try:
-            acc_tg, tg = asyncio.run_coroutine_threadsafe(_tg_find_chat(cands, c), listener._LOOP).result(timeout=240)
+            hit = _TG_CACHE.get(c["id"])
+            if hit and time.time() - hit[0] < TG_CACHE_SEC and not data.get("fresh"):
+                acc_tg, tg = hit[1], hit[2]
+            else:
+                acc_tg, tg = asyncio.run_coroutine_threadsafe(_tg_find_chat(cands, c), listener._LOOP).result(timeout=240)
+                _TG_CACHE[c["id"]] = (time.time(), acc_tg, tg)
             if tg:
                 hist = sorted(tg + [m for m in db_hist if m["wa"]], key=lambda m: m["ts"])
                 src = f"чат Telegram (номер #{acc_tg})" + (" + WhatsApp из базы" if any(m["wa"] for m in db_hist) else "")
@@ -312,6 +335,32 @@ def draft(data: dict = Body(...)) -> JSONResponse:
 
     lines = "\n".join(_line(m) for m in hist) or "(переписки ещё не было)"
     voices_n = sum(1 for m in hist if m.get("voice"))
+    stat = {"source": src, "messages": len(hist), "voices": voices_n,
+            "voices_heard": sum(1 for m in hist if m.get("said"))}
+    hist_hash = hashlib.sha1(lines.encode("utf-8")).hexdigest()
+    with database.get_conn() as conn:
+        known = conn.execute("SELECT tone, context FROM desk_insight WHERE contact_id=? AND hist_hash=?",
+                             (c["id"], hist_hash)).fetchone()
+    model, system = config.agent_model(camp["id"]), camp["agent_prompt"] or DESK_PROMPT
+    if known and not data.get("fresh"):
+        # Переписка не изменилась: стиль и контекст уже разобраны. Модели — только разбор и
+        # последние сообщения, а не вся история: в разы меньше токенов на каждый черновик.
+        tail = "\n".join(lines.splitlines()[-10:])
+        user = (f"Задача Василия: {t['text']}\nКомментарий Василия (цель): {data.get('comment') or '—'}\n"
+                f"Мессенджер: {channel}\nСобеседник: {name}\nСейчас: {datetime.utcnow():%Y-%m-%d %H:%M} UTC\n\n"
+                f"Стиль Василия с этим человеком: {known['tone']}\nКонтекст переписки: {known['context']}\n\n"
+                f"Последние сообщения:\n{tail}\n\nОБРАЩЕНИЕ: {address}\n\n"
+                "Напиши ТРИ варианта ПЕРВОГО сообщения, с которого Василий начнёт разговор сейчас, ради цели "
+                "из комментария: humor — с юмором; irony — с лёгкой иронией; serious — серьёзно и по делу. "
+                "Каждый — ровно в манере Василия из разбора стиля. Не выдумывай того, чего нет в контексте и "
+                "комментарии. 1–3 коротких строки, каждая — отдельное сообщение, без кавычек.\n"
+                + EQUAL_TONE + "\n" + BENEFIT)
+        try:
+            v = llm.structured(model, system=system, messages=[{"role": "user", "content": user}],
+                               output_format=DeskVariants, max_tokens=1000, timeout=120)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": f"агент не ответил: {e}"}, status_code=502)
+        return _draft_reply(v, known["tone"], known["context"], data, {**stat, "cached": True})
     user = (f"Задача Василия: {t['text']}\nКомментарий Василия (цель): {data.get('comment') or '—'}\n"
             f"Мессенджер: {channel}\nСобеседник: {name}\nСейчас: {datetime.utcnow():%Y-%m-%d %H:%M} UTC\n\n"
             f"Переписка ({src}), старые сверху. Голосовые даны расшифровкой после метки:\n{lines}\n\n"
@@ -331,19 +380,23 @@ def draft(data: dict = Body(...)) -> JSONResponse:
             "Не выдумывай того, чего нет в переписке и комментарии. 1–3 коротких строки, каждая — "
             "отдельное сообщение, без кавычек.\n" + EQUAL_TONE + "\n" + BENEFIT)
     try:
-        d = llm.structured(config.agent_model(camp["id"]), system=camp["agent_prompt"] or DESK_PROMPT,
-                           messages=[{"role": "user", "content": user}], output_format=DeskDraft,
-                           max_tokens=2000, timeout=120)
+        d = llm.structured(model, system=system, messages=[{"role": "user", "content": user}],
+                           output_format=DeskDraft, max_tokens=2000, timeout=120)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"агент не ответил: {e}"}, status_code=502)
-    insight = f"Стиль Василия с этим человеком: {d.tone.strip()}\nКонтекст переписки: {d.context.strip()}"
+    with database.get_conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO desk_insight (contact_id, hist_hash, tone, context, ts) "
+                     "VALUES (?,?,?,?,datetime('now'))", (c["id"], hist_hash, d.tone.strip(), d.context.strip()))
+    return _draft_reply(d, d.tone.strip(), d.context.strip(), data, {**stat, "cached": False})
+
+
+def _draft_reply(v, tone: str, context: str, data: dict, stat: dict) -> JSONResponse:
+    insight = f"Стиль Василия с этим человеком: {tone}\nКонтекст переписки: {context}"
     if data.get("address") in ("ty", "vy"):
         insight += "\nОбращение: строго на «" + ("ты" if data["address"] == "ty" else "вы") + "» (решение Василия)."
     clean = lambda s: (s or "").replace("**", "").strip()  # noqa: E731
-    variants = {"humor": clean(d.humor), "irony": clean(d.irony), "serious": clean(d.serious)}
-    return JSONResponse({"text": variants["humor"], "variants": variants, "insight": insight,
-                         "source": src, "messages": len(hist), "voices": voices_n,
-                         "voices_heard": sum(1 for m in hist if m.get("said"))})
+    variants = {"humor": clean(v.humor), "irony": clean(v.irony), "serious": clean(v.serious)}
+    return JSONResponse({"text": variants["humor"], "variants": variants, "insight": insight, **stat})
 
 
 def _last_account_for(contact_id: int, channel: str) -> int | None:

@@ -22,6 +22,7 @@ import asyncio
 import json
 import os
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -78,14 +79,30 @@ def _log(s: str) -> None:
     print(f"[invite_links] {s}", flush=True)
 
 
+class BotFlood(RuntimeError):
+    """Bot API ответил 429: ждать retry_after секунд."""
+    def __init__(self, retry_after: int):
+        super().__init__(f"429, ждать {retry_after} с")
+        self.retry_after = retry_after
+
+
 def _bot(method: str, **params):
     token = open(TOKEN_PATH).read().strip()
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{token}/{method}",
         data=json.dumps(params).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        res = json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            res = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            res = json.loads(e.read())
+        except ValueError:
+            raise RuntimeError(str(e)) from e
     if not res.get("ok"):
+        ra = (res.get("parameters") or {}).get("retry_after")
+        if ra:
+            raise BotFlood(int(ra))
         raise RuntimeError(res.get("description"))
     return res["result"]
 
@@ -100,8 +117,10 @@ def available() -> bool:
 
 
 # ------------------------------------------------------------------ ссылки -----
-def ensure_links(only_ids: list[int] | None = None) -> int:
-    """Создать ссылку каждому живому аккаунту, у которого её ещё нет. Возвращает, сколько создано."""
+def ensure_links(only_ids: list[int] | None = None, budget_sec: int = 900) -> int:
+    """Создать ссылку каждому живому аккаунту, у которого её ещё нет. Возвращает, сколько создано.
+    Сначала — аккаунты, стоящие в кампаниях. Telegram пускает ~20 ссылок подряд, дальше 429
+    с паузой: выжидаем её, пока укладываемся в budget_sec, остальное доделает следующий тик."""
     if not available():
         return 0
     with database.get_conn() as conn:
@@ -109,18 +128,31 @@ def ensure_links(only_ids: list[int] | None = None) -> int:
         sql = ("SELECT a.id, a.label, a.tg_name, a.phone FROM accounts a "
                "LEFT JOIN account_invite_links l ON l.account_id=a.id "
                "WHERE l.account_id IS NULL AND COALESCE(a.status,'')<>'archived'")
+        order = (" ORDER BY (a.id IN (SELECT account_id FROM campaign_accounts)) DESC, "
+                 "a.status='active' DESC, a.id")
         params: list = []
         if only_ids:
             sql += f" AND a.id IN ({','.join('?' * len(only_ids))})"
             params = list(only_ids)
-        rows = conn.execute(sql, params).fetchall()
-    chat, made = _chat_id(), 0
+        rows = conn.execute(sql + order, params).fetchall()
+    chat, made, t0 = _chat_id(), 0, time.time()
     for a in rows:
         name = f"a{a['id']} {a['label'] or a['tg_name'] or a['phone'] or ''}".strip()[:32]
-        try:
-            res = _bot("createChatInviteLink", chat_id=chat, name=name)
-        except Exception as e:  # noqa: BLE001
-            _log(f"ссылка для #{a['id']} не создана: {e}")
+        res = None
+        for _ in range(3):
+            try:
+                res = _bot("createChatInviteLink", chat_id=chat, name=name)
+                break
+            except BotFlood as e:
+                if time.time() - t0 + e.retry_after > budget_sec:
+                    _log(f"429, пауза {e.retry_after} с не влезает — остальное в следующий раз")
+                    _log(f"создано ссылок: {made}")
+                    return made
+                time.sleep(e.retry_after + 1)
+            except Exception as e:  # noqa: BLE001
+                _log(f"ссылка для #{a['id']} не создана: {e}")
+                break
+        if res is None:
             continue
         with database.get_conn() as conn:
             conn.execute("INSERT OR REPLACE INTO account_invite_links (account_id, link, link_name) "

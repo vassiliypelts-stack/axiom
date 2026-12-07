@@ -151,6 +151,17 @@
   .gm-le .ln{display:flex;gap:6px;line-height:1.4;margin-top:2px}
   .gm-le .ln b{flex:none;width:58px;font-size:11px;color:var(--muted);font-weight:600;padding-top:1px}
   .gm-le .ok{font-size:10px;padding:1px 6px;border-radius:8px;background:color-mix(in srgb,var(--c-money) 15%,transparent);color:var(--c-money);font-weight:700}
+  .gm-task .go{border:1px solid var(--c-money);background:color-mix(in srgb,var(--c-money) 12%,var(--panel));color:color-mix(in srgb,var(--c-money) 75%,var(--text));border-radius:6px;font-size:11px;padding:2px 8px;cursor:pointer;white-space:nowrap;flex:none}
+  .gm-prog{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:11px;align-items:center}
+  .gm-prog .s{padding:1px 7px;border-radius:8px;background:var(--panel2);color:var(--muted)}
+  .gm-prog .s.on{background:color-mix(in srgb,var(--c-money) 16%,transparent);color:color-mix(in srgb,var(--c-money) 80%,var(--text));font-weight:600}
+  .gm-prog .s.err{background:color-mix(in srgb,#ef4444 14%,transparent);color:#ef4444}
+  .gm-prog .last{color:var(--muted);font-style:italic;flex-basis:100%}
+  .gm-modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
+  .gm-modal .box{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px 20px;width:560px;max-width:100%;max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
+  .gm-modal textarea{width:100%;box-sizing:border-box;min-height:70px;font:inherit}
+  .gm-modal .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .gm-modal .hist{font-size:12px;color:var(--muted);background:var(--panel2);border-radius:8px;padding:6px 10px;max-height:130px;overflow:auto}
   .gm-tag.plan{background:color-mix(in srgb,var(--c-deal) 12%,transparent);color:color-mix(in srgb,var(--c-deal) 80%,var(--text))}
   .gm-fsum{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:6px}
   .gm-fsum div{background:var(--panel2);border-radius:8px;padding:6px 10px}
@@ -295,10 +306,25 @@
       }
       return h;
     };
+    const hhmm = ts => ts ? new Date(ts.replace(' ', 'T') + 'Z').toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'}) : '';
+    const progHtml = t => {
+      const p = t.progress; if (!p) return '';
+      const ch = p.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram';
+      const wa = p.wa && !p.wrote ? (p.wa.status === 'pending' || p.wa.status === 'sending' ? `<span class="s">⏳ в очереди WhatsApp</span>` : `<span class="s err" title="${esc2(p.wa.error || '')}">⚠️ WhatsApp: ${esc2(p.wa.status)}</span>`) : '';
+      return `<div class="gm-prog"><span class="s on">▶ ${ch}</span>${wa}
+        <span class="s ${p.wrote ? 'on' : ''}">✉️ написал${p.wrote ? ' ' + hhmm(p.wrote) : ''}</span>
+        <span class="s ${p.answered ? 'on' : ''}">💬 ответил${p.answered ? ' ' + hhmm(p.answered) + (p.answers > 1 ? ' · ' + p.answers : '') : ''}</span>
+        <span class="s ${p.ready ? 'on' : ''}" title="агент передал вам: согласуйте время в «Диалогах»">🤝 готов к встрече</span>
+        <span class="s ${t.done ? 'on' : ''}">✅ выполнено</span>
+        ${p.error ? `<span class="s err">${esc2(p.error)}</span>` : ''}
+        ${p.last ? `<span class="last">${p.last.dir === 'in' ? '← ' : '→ '}${esc2(p.last.text)}</span>` : ''}</div>`;
+    };
+    const canStart = t => !t.done && (t.contact_id || t.phone);
     const taskRow = (t, n, a) => `<div class="gm-task ${t.done ? 'done' : ''}">
         ${n ? `<span class="n">${n}.</span>` : ''}<input type="checkbox" data-tdone="${t.id}" ${t.done ? 'checked' : ''} title="сделано">
         ${a ? `<span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
-        <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.src === 'plan' ? `<span class="gm-tag plan" title="из плана недели">${esc2(t.section || 'план')}</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}</div>
+        <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.src === 'plan' ? `<span class="gm-tag plan" title="из плана недели">${esc2(t.section || 'план')}</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}${progHtml(t)}</div>
+        ${canStart(t) ? `<button class="go" data-tstart="${t.id}" title="агент напишет человеку и поведёт диалог">${t.progress ? '↻ ещё раз' : '▶ Старт'}</button>` : ''}
         ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : `<select data-tkeyset="${t.id}" title="какое действие засчитать">${actOpts(t.key)}</select>`}
         <button class="del" data-tdel="${t.id}" title="удалить">✕</button></div>`;
     // Обязательные: на каждое действие нормы — столько строк, сколько норма дня.
@@ -570,6 +596,52 @@
       post('/api/game/task', {day: b.day, id: +x.dataset.tkeyset, key: x.value}).then(reload).catch(fail));
     box.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () =>
       post('/api/game/task', {day: b.day, id: +x.dataset.tdel, delete: true}).then(reload).catch(fail));
+    box.querySelectorAll('[data-tstart]').forEach(x => x.onclick = () => startDialog(+x.dataset.tstart, reload));
+  }
+
+  // «▶ Старт»: комментарий → мессенджер и номер → черновик агента → отправить.
+  async function startDialog(taskId, reload) {
+    const info = await fetch('/api/desk/start_info?task_id=' + taskId).then(r => r.json());
+    if (info.error) { alert(info.error); return; }
+    const m = document.createElement('div'); m.className = 'gm-modal';
+    const c = info.contact, team = info.team;
+    const accOpts = ch => team.filter(a => ch === 'whatsapp' ? a.wa : a.tg)
+      .map(a => `<option value="${a.id}" ${a.id === info.default[ch] ? 'selected' : ''}>${esc2(a.label)}${a.id === info.default[ch] ? ' — уже переписывались' : ''}</option>`).join('');
+    const hist = (info.recent || []).map(r => `<div>${r.direction === 'out' ? '→' : '←'} ${esc2((r.text || '').slice(0, 160))}</div>`).join('') || 'переписки ещё не было';
+    m.innerHTML = `<div class="box">
+      <div style="font-weight:700;font-size:15px">▶ ${esc2(c.name || '')} <span class="gm-hint" style="font-weight:400">${esc2([c.phone, c.username && '@' + c.username].filter(Boolean).join(' · '))}</span></div>
+      <div class="gm-hint">${esc2(info.task.text)} · кампания «${esc2(info.campaign.name)}»</div>
+      <label>Что нужно от человека (агент держит эту цель весь диалог)</label>
+      <textarea data-cm placeholder="например: договориться о созвоне по ИИ100, напомнить, что обсуждали в ноябре">${esc2(info.task.comment)}</textarea>
+      <div class="row"><b>Где писать:</b>
+        <label><input type="radio" name="gm-ch" value="telegram" ${info.default.channel !== 'whatsapp' ? 'checked' : ''} ${c.tg_ok ? '' : 'disabled'}> Telegram</label>
+        <label><input type="radio" name="gm-ch" value="whatsapp" ${info.default.channel === 'whatsapp' ? 'checked' : ''} ${c.wa_ok ? '' : 'disabled'}> WhatsApp</label>
+        <select data-acc></select></div>
+      <div class="hist">${hist}</div>
+      <div class="row"><button data-draft>✍️ Черновик от агента</button><span class="gm-hint" data-st></span></div>
+      <textarea data-tx style="min-height:110px" placeholder="Первое сообщение. Каждая строка уйдёт отдельным сообщением."></textarea>
+      <div class="row" style="justify-content:flex-end"><button data-x>Отмена</button><button data-send style="font-weight:700">Отправить и передать агенту</button></div></div>`;
+    document.body.appendChild(m);
+    const $m = s => m.querySelector(s), ch = () => m.querySelector('[name=gm-ch]:checked')?.value || 'telegram';
+    const fillAcc = () => { const o = accOpts(ch()); $m('[data-acc]').innerHTML = o || '<option value="">нет номера с этим мессенджером в команде кампании</option>'; };
+    fillAcc(); m.querySelectorAll('[name=gm-ch]').forEach(r => r.onchange = fillAcc);
+    $m('[data-x]').onclick = () => m.remove();
+    m.onclick = e => { if (e.target === m) m.remove(); };
+    $m('[data-draft]').onclick = async () => {
+      $m('[data-st]').textContent = 'агент пишет…';
+      try { const d = await post('/api/desk/draft', {task_id: taskId, comment: $m('[data-cm]').value, channel: ch()});
+        $m('[data-tx]').value = d.text; $m('[data-st]').textContent = 'поправьте, если нужно'; }
+      catch (e) { $m('[data-st]').textContent = 'Ошибка: ' + e.message; }
+    };
+    $m('[data-send]').onclick = async () => {
+      const text = $m('[data-tx]').value.trim(), acc = +$m('[data-acc]').value;
+      if (!text) { $m('[data-st]').textContent = 'сначала текст сообщения'; return; }
+      if (!acc) { $m('[data-st]').textContent = 'выберите номер'; return; }
+      $m('[data-send]').disabled = true; $m('[data-st]').textContent = 'отправляю…';
+      try { const r = await post('/api/desk/start', {task_id: taskId, channel: ch(), account_id: acc, comment: $m('[data-cm]').value, text});
+        m.remove(); reload(); if (r.queued) setTimeout(reload, 20000); }
+      catch (e) { $m('[data-send]').disabled = false; $m('[data-st]').textContent = 'Ошибка: ' + e.message; }
+    };
   }
 
   // Окна можно перетаскивать за заголовок между колонками и внутри колонки.

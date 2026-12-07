@@ -189,6 +189,9 @@ def ensure_schema() -> None:
         for col in ("src", "section"):
             if col not in cols:
                 conn.execute(f"ALTER TABLE game_tasks ADD COLUMN {col} TEXT")
+        # «▶ Старт» у задачи: мессенджер, номер, комментарий, когда запущена (web/desk_tasks)
+        from web import desk_tasks
+        desk_tasks.ensure_schema(conn)
 
 
 def sync_crm(force: bool = False) -> int:
@@ -476,10 +479,12 @@ def _tasks(conn, day: str, today: str) -> list:
         "(t.day=? OR t.done_day=? OR (?=? AND t.day<? AND t.done_day IS NULL)) "
         "ORDER BY (t.done_day IS NOT NULL), t.day, t.id",
         (day, day, day, today, day)).fetchall()
+    from web import desk_tasks
     return [{"id": r["id"], "day": r["day"], "key": r["key"], "text": r["text"],
              "src": r["src"], "section": r["section"],
              "contact_id": r["contact_id"], "name": r["pname"], "phone": r["phone"],
-             "done": bool(r["done_day"]), "carried": r["day"] < day and not r["done_day"]}
+             "done": bool(r["done_day"]), "carried": r["day"] < day and not r["done_day"],
+             "progress": desk_tasks.progress(conn, dict(r))}
             for r in rows]
 
 

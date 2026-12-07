@@ -50,6 +50,8 @@ app.include_router(content_factory_router)
 # «Игра»: план месяца → норма дня с очками → вечерняя рефлексия (web/game.py).
 from web.game import router as game_router
 app.include_router(game_router)
+from web.desk_tasks import router as desk_tasks_router
+app.include_router(desk_tasks_router)
 # WhatsApp-мост: Node-процессы номеров (whatsapp/index.js) ходят сюда за очередью и
 # с входящими. Пароль пульта им не нужен — пускаем по токену, см. _auth_gate.
 from channels.wa_bridge import router as wa_bridge_router

@@ -8778,6 +8778,25 @@ async function viewCampaigns(v){
   $("#c-date-reset").onclick=()=>{$("#c-date-from").value="";$("#c-date-to").value="";applyCampFilters();};
   applyCampFilters();
 }
+// План/факт кампании «Ежедневные встречи и продажи» (web/desk_tasks.py): по дням —
+// норма дня из рабочего стола, задач поставлено, запущено кнопкой «▶ Старт», написано,
+// ответили, готовы к встрече (агент передал Василию), выполнено.
+async function showDeskStats(days){
+  const d=await api("/api/desk/stats?days="+days);
+  const cols=[["plan","План (норма)"],["tasks","Задач"],["started","▶ Запущено"],["wrote","✉️ Написано"],["answered","💬 Ответили"],["ready","🤝 Готовы к встрече"],["done","✅ Выполнено"]];
+  const pct=(a,b)=>b?Math.round(a/b*100)+"%":"—";
+  const ov=document.createElement("div");ov.className="modal-bg";
+  ov.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px";
+  ov.innerHTML=`<div class="card" style="width:860px;max-width:100%;max-height:90vh;overflow:auto">
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><b style="font-size:15px">📊 План / факт — ежедневные встречи и продажи</b>
+      <span style="margin-left:auto"></span>${[7,14,30].map(n=>`<button data-dd="${n}" ${n===days?'style="font-weight:700"':""}>${n} дн.</button>`).join("")}<button data-x>✕</button></div>
+    <div class="hint" style="margin-bottom:8px">Выполнено ${d.total.done} из плана ${d.total.plan} (${pct(d.total.done,d.total.plan)}) · запущено ${d.total.started} · ответили ${d.total.answered} (${pct(d.total.answered,d.total.wrote)} от написанных) · готовы к встрече ${d.total.ready}</div>
+    <table class="tbl" style="width:100%"><thead><tr><th>День</th>${cols.map(c=>`<th>${c[1]}</th>`).join("")}</tr></thead><tbody>
+    ${d.days.slice().reverse().map(r=>`<tr><td>${r.day.slice(8,10)}.${r.day.slice(5,7)}</td>${cols.map(c=>`<td class="mono">${c[0]==="done"?`<b style="color:${r.done>=r.plan?"var(--green)":"inherit"}">${r.done}</b>`:r[c[0]]}</td>`).join("")}</tr>`).join("")}
+    <tr style="font-weight:700"><td>Итого</td>${cols.map(c=>`<td class="mono">${d.total[c[0]]}</td>`).join("")}</tr></tbody></table></div>`;
+  document.body.appendChild(ov);
+  ov.onclick=e=>{if(e.target===ov||e.target.dataset.x!==undefined)ov.remove();const n=e.target.dataset.dd;if(n){ov.remove();showDeskStats(+n);}};
+}
 // Диалог теста: выбрать, С КАКОГО аккаунта уйдёт тестовая рассылка и НА КАКИЕ свои
 // номера. Оба списка — из справочников пульта: аккаунты те же, что в разделе
 // «Аккаунты», номера — тест-контакты кампании. Каждый запуск обнуляет предыдущий
@@ -9097,6 +9116,8 @@ function renderCampList(mount,camps){
           <button class="cl-wiz" data-id="${c.id}" title="пройти по шагам визарда, проверить и поправить">🔁 В визард</button>
           <button class="cl-pre" data-id="${c.id}" title="что готово/мешает запуску">🚦 Готовность</button>
           <button class="cl-aud" data-id="${c.id}" title="Поимённо: кто пойдёт в рассылку, кто выпал и почему. Там же снимаются галочки с ненужных">👥 Кто в рассылке</button>
+          ${c.audience_tag==="__desk_tasks__"?`<button class="cl-deskstat" data-id="${c.id}" title="Задачи рабочего стола: поставлено, запущено, написано, ответили, готовы к встрече, выполнено">📊 План / факт</button>`:""}
+          ${/\{\s*(ссылка|invite|приглашение)\s*\}/i.test((c.message_template||"")+(c.agent_prompt||""))?`<button class="cl-bio" data-id="${c.id}" title="Поставить в био каждого аккаунта кампании его личную ссылку в «Прогрессивные»">🔗 Ссылка в био</button>`:""}
           <button class="cl-econ" data-id="${c.id}">📊 Аналитика</button>
           <button class="cl-report" data-id="${c.id}" title="Работала ли сегодня/вчера, сколько отправлено за сегодня/неделю/всё время, ответы, КЭВ">📋 Отчёт</button>
           <button class="cl-test" data-id="${c.id}" title="проверить скрипт живьём: шлёт ТОЛЬКО на свои тест-номера, боевую базу не трогает. Прошлый тест обнуляется сам — кнопка в диалоге так и называется «Обнулить и запустить тест»">🧪 Тест</button>
@@ -9438,6 +9459,18 @@ function renderCampList(mount,camps){
   // «Обнулить тест» ведёт в тот же диалог: обнуление предыдущего прогона теперь
   // делает сам тест при каждом запуске, отдельная кнопка осталась привычным входом.
   mount.querySelectorAll(".cl-aud").forEach(b=>b.onclick=()=>openAudience(+b.dataset.id));
+  mount.querySelectorAll(".cl-deskstat").forEach(b=>b.onclick=()=>showDeskStats(7));
+  mount.querySelectorAll(".cl-bio").forEach(b=>b.onclick=async()=>{
+    const text=prompt("Текст био (до 70 знаков, {ссылка} — личная ссылка аккаунта):","Клуб предпринимателей «Прогрессивные» 👉 {ссылка}");
+    if(text===null)return;
+    b.disabled=true;b.textContent="⏳ ставлю био…";
+    try{const r=await api("/api/invite_links/bio",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({campaign_id:+b.dataset.id,text})});
+      if(r.error)throw r.error;
+      const ok=(r.results||[]).filter(x=>x.ok).length,bad=(r.results||[]).filter(x=>!x.ok);
+      b.textContent=`✅ био: ${ok} из ${(r.results||[]).length}`;
+      if(bad.length)b.title=bad.map(x=>"#"+x.id+": "+x.error).join("; ");
+    }catch(e){b.textContent="Ошибка: "+e;}
+    b.disabled=false;});
   mount.querySelectorAll(".cl-openbatch").forEach(b=>b.onclick=async()=>{
     const id=b.dataset.id,n=+(document.getElementById("cl-batch-"+id).value||3);
     const t=b.textContent;b.textContent="…";

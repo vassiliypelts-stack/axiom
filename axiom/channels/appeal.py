@@ -59,34 +59,112 @@ _COUNTRY_LANG = {
 _LANG_NAME = {"ru": "русском", "en": "английском", "es": "испанском", "pt": "португальском",
               "uz": "узбекском"}
 
+# По 10 «живых» вариантов: как пишут с телефона — где-то без заглавной, пропущенная
+# запятая, опечатка, скобочка или эмодзи. Это и запасной пул без LLM, и образец манеры
+# для LLM (решение владельца 07.12.2026: «похоже на человека, с ошибками и эмодзи»).
 _FALLBACK = {
-    "ru": ["Здравствуйте. Номер заморозили, думаю, это ошибка. Пользуюсь Telegram для работы, "
-           "если кому-то мои сообщения показались лишними — извините, дальше пишу только тем, кто "
-           "меня знает или написал сам. Прошу проверить и снять ограничение.",
-           "Добрый день. Не понимаю, за что заморозили аккаунт. Переписываюсь по работе, никого не "
-           "хотел задеть. Если что-то было не так — учту и буду писать только знакомым. Помогите, "
-           "пожалуйста, разблокировать.",
-           "Здравствуйте! Аккаунт заморожен, а он мне нужен для работы и связи. Если кому-то писал "
-           "зря — прошу прощения, больше так не буду. Посмотрите, пожалуйста, ещё раз."],
-    "en": ["Hi, my account got frozen and I think it's a mistake. I use Telegram for work. If any "
-           "of my messages bothered someone, I'm sorry, from now on I'll only write to people who "
-           "know me. Please take another look.",
-           "Hello. Not sure why my account was frozen, I use it to keep in touch for work. If I "
-           "wrote to someone who didn't want it, I apologize and won't do it again. Could you "
-           "please lift the restriction?"],
-    "es": ["Hola. Me congelaron la cuenta y creo que es un error. Uso Telegram para el trabajo. "
-           "Si algún mensaje molestó a alguien, lo siento, desde ahora solo escribo a quien me "
-           "conoce. Por favor, revisen mi cuenta.",
-           "Buenas. No entiendo por qué congelaron mi cuenta, la necesito para trabajar. Si le "
-           "escribí a alguien que no quería, pido disculpas y no se repetirá. ¿Me ayudan a "
-           "desbloquearla?"],
-    "pt": ["Olá. Minha conta foi congelada e acho que foi um erro. Uso o Telegram para trabalho. "
-           "Se alguma mensagem incomodou alguém, peço desculpas, daqui pra frente só escrevo para "
-           "quem me conhece. Por favor, revisem."],
-    "uz": ["Assalomu alaykum. Akkauntim muzlatildi, menimcha bu xato. Telegramdan ish uchun "
-           "foydalanaman. Agar kimgadir xabarim yoqmagan bo'lsa, uzr so'rayman, endi faqat "
-           "tanishlarimga yozaman. Iltimos, tekshirib ko'ring."],
+    "ru": [
+        "здравствуйте, у меня заморозили аккаунт, я не понимаю за что. пользуюсь телеграмом по работе, если кому то мои сообщения не понравились извините, больше так не буду. проверьте пожалуйста 🙏",
+        "Добрый день. Аккаунт заморожен, думаю это ошибка. Пишу людям по работе, никого не хотел задеть. Если что не так - учту, буду писать только знакомым. Помогите разблокировать пожалуйста",
+        "Здравствуйте! Мне очень нужен этот аккаунт, тут вся работа и общение( Если кому то писал зря, прошу прощения. Посмотрите пожалуйста еще раз",
+        "привет, поддержка) номер заморозили, а я им пользуюсь каждый день для работы. если кто то пожаловался - извиняюсь, впредь пишу только тем кто меня знает. разморозьте плиз",
+        "Здравствуйте. не знаю почему аккаунт ограничили. общаюсь по работе с клиентами, спам не рассылаю намеренно. Если где-то перегнул, извините. прошу снять ограничение",
+        "Добрый вечер. Заморозили акк, это наверное ошибка. Пользуюсь для рабочих переписок. Если кого то побеспокоил, сорри, такого больше не будет. Очень прошу проверить 🙏",
+        "здравствуйте. пишу по поводу заморозки. телеграм нужен для работы, без него как без рук(( если мои сообщения кому то были не в тему - извините, исправлюсь. спасибо",
+        "Здраствуйте, аккаунт заморожен. Я обычный пользователь, переписываюсь по работе. Если кому-то написал лишнее, приношу извинения, буду аккуратнее. Проверьте пожалуйста",
+        "Добрый день! Вижу что аккаунт заморожен. Не понимаю причину, может по ошибке? Если были жалобы - извиняюсь, теперь пишу только своим контактам. Буду благодарен за помощь)",
+        "здравствуйте, разблокируйте пожалуйста аккаунт. он мне нужен для работы и связи с людьми. если кого-то задел своими сообщениями, простите, больше не повторится",
+    ],
+    "en": [
+        "hi, my account got frozen and i think its a mistake. i use telegram for work. if my messages bothered anyone im sorry, from now on i only write to people i know. please check 🙏",
+        "Hello. Not sure why my account was frozen, I use it every day for work. If I wrote to someone who didnt want it, I apologize. Could you please lift the restriction",
+        "Hi there! My account is frozen and I really need it for work :( If any message was unwanted I'm sorry, won't happen again. please take another look",
+        "hello support, my number was frozen. i only use telegram for work chats. if someone complained, sorry about that, ill be more careful. thanks",
+        "Hi. I think my account was frozen by mistake? I message people for work, never meant to annoy anyone. If I did, I'm sorry. Please unfreeze it",
+        "hey, can you please check my account, it says frozen. telegram is how i keep in touch with clients. sorry if i bothered anyone, i'll only write to my contacts now",
+        "Hello, my acount is frozen and I dont understand why. I use it for work and with friends. If something was wrong I apologize, please give me another chance 🙏",
+        "Hi! Please help, my account got restricted. I use it for work. If my messages were too much for someone, I'm sorry. I'll be careful from now on. Thank you",
+        "hello. account frozen, probably an error. i only text people about work. if anyone found it annoying sorry, wont happen again. please review",
+        "Hi, writing about my frozen account. I really need it for work. If I contacted someone who didnt want it, I apologize. Thanks for checking",
+    ],
+    "es": [
+        "hola, me congelaron la cuenta y creo que es un error. uso telegram para trabajar, si a alguien le molesto un mensaje mio lo siento. por favor revisen 🙏",
+        "Buenas. No entiendo porque congelaron mi cuenta, la necesito para el trabajo. Si le escribi a alguien que no queria, pido disculpas. Me ayudan a desbloquearla?",
+        "Hola! mi cuenta esta congelada y la uso todos los dias para trabajar :( si algun mensaje fue molesto perdon, no se repite. gracias",
+        "hola soporte, congelaron mi numero. solo lo uso para chats de trabajo. si alguien se quejo disculpen, voy a tener mas cuidado",
+        "Buenas tardes. Creo que mi cuenta fue congelada por error. Escribo a gente por trabajo, nunca quise molestar. Si lo hice, lo siento. Por favor quiten la restriccion",
+        "hola, pueden revisar mi cuenta porfa? dice congelada. telegram es como hablo con clientes. perdon si moleste a alguien, desde ahora solo escribo a mis contactos",
+        "Hola, mi cuenta esta congelada y no se por que. La uso para trabajo y con amigos. Si algo estuvo mal pido disculpas, denme otra oportunidad 🙏",
+        "Hola! Ayuda por favor, me restringieron la cuenta. La uso para trabajar. Si mis mensajes fueron demasiado para alguien, perdon. Gracias",
+        "hola. cuenta congelada, seguro es un error. solo escribo por trabajo. si a alguien le molesto disculpas, no vuelve a pasar. revisen porfavor",
+        "Buenas, escribo por mi cuenta congelada. De verdad la necesito para trabajar. Si contacte a alguien que no queria, lo siento mucho. Gracias por revisar",
+    ],
+    "pt": ["oi, minha conta foi congelada e acho que foi um erro. uso o telegram pra trabalhar, se alguma mensagem incomodou alguem desculpa. por favor revisem 🙏",
+           "Olá. Não entendo por que congelaram minha conta, preciso dela pro trabalho. Se escrevi pra quem não queria, peço desculpas. Podem desbloquear?"],
+    "uz": ["Assalomu alaykum, akkauntim muzlatildi, menimcha xato. Telegramdan ish uchun foydalanaman. Kimgadir xabarim yoqmagan bo'lsa uzr. Iltimos tekshirib ko'ring 🙏"],
 }
+
+# Манера письма для LLM — каждый раз одна случайная, чтобы тексты не были «из одной руки».
+_MANNERS = [
+    "всё строчными буквами, почти без знаков препинания",
+    "коротко и сухо, 2 предложения",
+    "немного эмоционально, с грустной скобочкой ( или ((",
+    "вежливо, но просто, в конце эмодзи 🙏",
+    "разговорно, со скобочкой ) в конце одной фразы",
+    "сбивчиво, одна мысль чуть повторяется",
+    "по-деловому, но с одной опечаткой в слове",
+    "без приветствия, сразу к делу",
+    "с пропущенной запятой и без точки в конце",
+    "дружелюбно, как будто пишешь живому человеку в поддержке",
+]
+
+
+def _humanize(text: str, rnd: random.Random | None = None) -> str:
+    """0–2 мелких огреха поверх готового текста: строчная первая буква, пропущенная
+    запятая, перестановка соседних букв в одном длинном слове, без точки в конце,
+    скобочка/эмодзи. Смысл не трогаем."""
+    r = rnd or random
+    t = text.strip()
+    tweaks = r.sample(["lower", "comma", "typo", "nodot", "tail"], k=r.choice([0, 1, 1, 2, 2]))
+    if "lower" in tweaks and t[:1].isupper():
+        t = t[0].lower() + t[1:]
+    if "comma" in tweaks:
+        commas = [m.start() for m in re.finditer(r", ", t)]
+        if commas:
+            k = r.choice(commas)
+            t = t[:k] + t[k + 1:]
+    if "typo" in tweaks:
+        words = [m for m in re.finditer(r"[^\W\d_]{6,}", t)]
+        if words:
+            w = r.choice(words)
+            i = r.randrange(w.start() + 1, w.end() - 2)
+            t = t[:i] + t[i + 1] + t[i] + t[i + 2:]
+    if "nodot" in tweaks and t.endswith("."):
+        t = t[:-1]
+    if "tail" in tweaks and not re.search(r"[)(🙏]$|:\($", t):
+        t = t.rstrip(".") + r.choice([" 🙏", ")", " (", " 🙏🙏", "))"])
+    return t
+
+
+_MALE_A = {"илья", "никита", "кузьма", "фома", "лука", "саша", "миша", "женя"}
+_FEM_FORMS = [("не хотел ", "не хотела "), ("благодарен", "благодарна"), ("перегнул", "перегнула"),
+              ("написал ", "написала "), ("писал ", "писала "), ("побеспокоил", "побеспокоила"),
+              ("задел ", "задела "), ("контактировал", "контактировала")]
+
+
+def _is_female(acc: dict | None) -> bool:
+    """По имени из ярлыка/имени в TG: «Полина633» → да, «Никита634» → нет."""
+    raw = ((acc or {}).get("tg_name") or (acc or {}).get("label") or "").strip()
+    first = re.sub(r"[^а-яё]", "", (raw.split() or [""])[0].lower())
+    return bool(first) and first[-1] in "ая" and first not in _MALE_A
+
+
+def _gender_ru(text: str, acc: dict | None) -> str:
+    if not _is_female(acc):
+        return text
+    for m, f in _FEM_FORMS:
+        text = text.replace(m, f)
+    return text
 
 
 def _log(msg: str) -> None:
@@ -130,29 +208,33 @@ def appeal_text(lang: str, acc: dict | None = None) -> str:
         from agent import llm
         spec = config.MODEL
         if not llm.available(spec):
-            return random.choice(pool)
+            return _humanize(_gender_ru(random.choice(pool), acc))
         name = ((acc or {}).get("first_name") or (acc or {}).get("label") or "").strip()
         out = llm.text(
             spec,
             system=(
                 f"Ты обычный человек, чей Telegram-аккаунт заморозили. Напиши обращение в поддержку "
                 f"Telegram на {_LANG_NAME.get(lang, 'английском')} языке, 2–4 коротких предложения, "
-                "разговорно и вежливо, как пишут с телефона: без канцелярита, без списков, без эмодзи, "
-                "без кавычек. Смысл: считаешь заморозку ошибкой, пользуешься Telegram для работы и "
+                "как живой человек пишет с телефона: без канцелярита, без списков, без кавычек; "
+                "допустимы мелкие огрехи — строчная буква в начале, пропущенная запятая, одна опечатка, "
+                "скобочка ) или ( , максимум один эмодзи. Манера на этот раз: {manner}. Смысл: считаешь заморозку ошибкой, пользуешься Telegram для работы и "
                 "общения; если кому-то сообщения показались лишними — извиняешься и дальше пишешь "
                 "только знакомым или тем, кто написал сам; просишь проверить и снять ограничение. "
                 "НЕ выдумывай фактов (что взломали, что никому не писал, что кто-то другой пользовался). "
-                "Формулировки каждый раз свои. Верни только текст обращения."
-            ),
-            messages=[{"role": "user", "content": f"Имя (можно не упоминать): {name or '—'}. "
+                "Формулировки каждый раз свои, образец ниже не копируй — только почувствуй тон. "
+                "Верни только текст обращения."
+            ).replace("{manner}", random.choice(_MANNERS)),
+            messages=[{"role": "user", "content": f"Образец тона: {random.choice(pool)}\n"
+                                                   f"Пиши от лица {'женщины' if _is_female(acc) else 'мужчины'}.\n"
+                                                   f"Имя (можно не упоминать): {name or '—'}. "
                                                    f"Вариант №{random.randint(1, 999)}."}],
             max_tokens=250, timeout=20.0,
         )
         out = " ".join((out or "").split()).strip('"«» ')
-        return out if 40 <= len(out) <= 700 else random.choice(pool)
+        return _humanize(out if 40 <= len(out) <= 700 else _gender_ru(random.choice(pool), acc))
     except Exception as e:  # noqa: BLE001
         _log(f"текст через LLM не вышел: {e}")
-        return random.choice(pool)
+        return _humanize(_gender_ru(random.choice(pool), acc))
 
 
 # ---------- разбор ответов бота ----------

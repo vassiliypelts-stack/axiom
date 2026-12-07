@@ -91,6 +91,24 @@ class AppealTest(unittest.TestCase):
         r = run(FakeBot([("Good news, no limits are currently applied to your account.", [])]))
         self.assertEqual(r["status"], "already_ok")
 
+    def test_humanize_keeps_meaning_and_varies(self):
+        import random
+        base = ap._FALLBACK["ru"][1]
+        outs = {ap._humanize(base, random.Random(i)) for i in range(30)}
+        self.assertGreater(len(outs), 5)
+        for o in outs:
+            self.assertGreater(len(o), len(base) - 5)
+
+    def test_female_forms(self):
+        self.assertTrue(ap._is_female({"label": "Полина633"}))
+        self.assertFalse(ap._is_female({"label": "Никита634"}))
+        self.assertFalse(ap._is_female({"label": "Василий"}))
+        self.assertIn("не хотела ", ap._gender_ru("никого не хотел задеть", {"label": "Елена641"}))
+
+    def test_every_main_language_has_ten(self):
+        for lang in ("ru", "en", "es"):
+            self.assertEqual(len(ap._FALLBACK[lang]), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

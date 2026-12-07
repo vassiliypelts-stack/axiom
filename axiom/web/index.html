@@ -8172,7 +8172,6 @@ async function viewCampaigns(v){
       <button id="c-date-reset">✕ сбросить фильтр даты</button>
       <label style="display:inline-flex;align-items:center;gap:6px;margin-left:6px"><input type="checkbox" id="c-show-arch"> показать архив</label>
       <span class="hint" id="c-filt-cnt"></span></div>
-    <div id="gp-block"></div>
     <div id="c-form-anchor"></div>
     <div id="c-form" class="card" style="display:none;margin-bottom:16px" data-edit="">
       <div style="font-weight:700;font-size:15px;margin-bottom:14px" id="c-form-title">Новая кампания</div>
@@ -8777,7 +8776,6 @@ async function viewCampaigns(v){
   };
   ["#c-sort","#c-date-from","#c-date-to","#c-show-arch"].forEach(s=>$(s).onchange=applyCampFilters);
   $("#c-date-reset").onclick=()=>{$("#c-date-from").value="";$("#c-date-to").value="";applyCampFilters();};
-  gpRender($("#gp-block"));
   applyCampFilters();
 }
 // Диалог теста: выбрать, С КАКОГО аккаунта уйдёт тестовая рассылка и НА КАКИЕ свои
@@ -11392,6 +11390,8 @@ const ACT_TILES=[
   {key:"msg_in",label:"Ответы от людей",kinds:["msg_in"]},
   {key:"msg_own",label:"Переписка между своими",kinds:["msg_own"]},
   {key:"online",label:"Заходы в онлайн",kinds:["online"]},
+  {key:"my_story_views",label:"Просмотры своих сторис",kinds:["my_story_views"]},
+  {key:"invite_join",label:"Вступили в «Прогрессивные» по ссылке",kinds:["invite_join"]},
 ];
 // Цвета групп графика — проверенная категориальная пятёрка (тёмные темы по умолчанию,
 // светлая — своими ступенями ниже, в <style> раздела). Цвет закреплён за группой,
@@ -11464,8 +11464,8 @@ function actColumns(el,days,series,opts={}){
 }
 async function viewActivity(v){
   v.innerHTML=`<style>
-    .act-root{--act-1:#3987e5;--act-2:#d95926;--act-3:#199e70;--act-4:#c98500;--act-5:#d55181;--act-grid:rgba(255,255,255,.07);--act-base:rgba(255,255,255,.22)}
-    html[data-theme="light"] .act-root{--act-1:#2a78d6;--act-2:#eb6834;--act-3:#1baf7a;--act-4:#eda100;--act-5:#e87ba4;--act-grid:#e8ecf1;--act-base:#c3cbd6}
+    .act-root{--act-1:#3987e5;--act-2:#d95926;--act-3:#199e70;--act-4:#c98500;--act-5:#d55181;--act-6:#8a6fd8;--act-grid:rgba(255,255,255,.07);--act-base:rgba(255,255,255,.22)}
+    html[data-theme="light"] .act-root{--act-1:#2a78d6;--act-2:#eb6834;--act-3:#1baf7a;--act-4:#eda100;--act-5:#e87ba4;--act-6:#7c5fd0;--act-grid:#e8ecf1;--act-base:#c3cbd6}
     .act-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
     .act-pills{display:inline-flex;border:1px solid var(--border);border-radius:9px;overflow:hidden}
     .act-pills button{border:0;border-radius:0;background:transparent;padding:6px 11px;font-size:12px}
@@ -11615,7 +11615,8 @@ function actRender(){
   document.querySelectorAll(".act-tbl tr.clk").forEach(tr=>tr.onclick=()=>{ACT.persona=tr.dataset.p;actRender();});
   document.querySelectorAll(".act-fi .a").forEach(el=>el.onclick=()=>actSelect(+el.dataset.id));
   const rows=c.accs.map(a=>{const p=c.per[a.id]||{};const r={id:a.id,name:actName(a),persona:actPersona(a),status:ACC_ST[a.status]||a.status||"",
-    stage:a.warm_stage||0,total:p.__all||0,perday:+((p.__all||0)/D).toFixed(1),last_ts:a.last_ts||""};
+    stage:a.warm_stage||0,total:p.__all||0,perday:+((p.__all||0)/D).toFixed(1),last_ts:a.last_ts||"",
+    book:a.book_contacts??null,sviews:a.story_views_total??null,joins_all:a.invite_joins_total||0,link:a.invite_link||""};
     ACT_TILES.forEach(t=>r[t.key]=c.sum(p,t.kinds));r._a=a;return r;});
   smartTable($("#act-table"),{tableKey:"activity",rows,searchKeys:["name","persona"],onRowClick:id=>actSelect(id),
     groupOptions:[{key:"persona",label:"персона"},{key:"status",label:"статус"}],
@@ -11628,6 +11629,10 @@ function actRender(){
       {key:"total",label:"Всего",cls:"mono",render:r=>`<b>${actNum(r.total)}</b>`},
       {key:"perday",label:"В день",cls:"mono"},
       ...ACT_TILES.map(t=>({key:t.key,label:t.label,cls:"mono",render:r=>r[t.key]?actNum(r[t.key]):'<span class="no">0</span>'})),
+      {key:"book",label:"Друзей в книжке",cls:"mono",render:r=>r.book==null?'<span class="no">—</span>':actNum(r.book)},
+      {key:"sviews",label:"Просмотры сторис (сейчас)",cls:"mono",render:r=>r.sviews==null?'<span class="no">—</span>':actNum(r.sviews)},
+      {key:"joins_all",label:"Вступили по ссылке, всего",cls:"mono",render:r=>r.joins_all?`<b>${actNum(r.joins_all)}</b>`:'<span class="no">0</span>'},
+      {key:"link",label:"Ссылка в «Прогрессивные»",render:r=>r.link?`<button style="height:24px;padding:0 8px;font-size:11px" title="${esc(r.link)}" onclick="event.stopPropagation();navigator.clipboard.writeText('${esc(r.link)}');this.textContent='✓ скопировано'">📋 ${esc(r.link.replace("https://t.me/",""))}</button>`:'<span class="no">—</span>'},
       {key:"trend",label:"Динамика",render:r=>actSpark(c.chartDays.map(day=>(c.perDay[r.id]||{})[day]||0))},
       {key:"last_ts",label:"Последнее действие",render:r=>r.last_ts?esc(rel(r.last_ts)):'<span class="no">—</span>'},
     ]});

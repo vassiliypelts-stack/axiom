@@ -882,6 +882,11 @@ async def _agent_reply(event, contact_id: int, username: str | None,
         contact_info = _contact_dict(contact)
         camp = database.get_contact_campaign(conn, contact_id)
         campaign_prompt = campaign_prompt_with_objections(conn, camp)
+        # {ссылка} в сценарии агента — личная ссылка в сообщество ТОГО аккаунта, что
+        # отвечает: так вступление засчитывается ему (channels/invite_links).
+        from channels import invite_links
+        campaign_prompt = invite_links.fill(
+            campaign_prompt, account_id or invite_links.account_of_client(event.client))
         kp_file = (camp["kp_file"] if camp and "kp_file" in camp.keys() else None)
         extra_context = contact["agent_context"] if "agent_context" in contact.keys() else None
         kps = []

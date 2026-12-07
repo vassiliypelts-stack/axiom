@@ -535,8 +535,9 @@ async def _ca_mix(client, acc: dict, stage: int) -> int:
         if sent >= cap:
             break
         name = _greeting(row)
+        from channels.invite_links import link_for
         parts = _parts(camp["message_template"], name, row["agency"] or row["name"],
-                       sender=_sender_name(acc))
+                       sender=_sender_name(acc), invite=link_for(acc["id"]))
         if not parts:
             break
         try:

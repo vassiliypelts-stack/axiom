@@ -401,7 +401,8 @@ def _time_greeting() -> str:
 
 
 def _parts(template: str | None, name: str, agency: str = "", decision: str = "",
-           sender: str = "", spec: str = "", strict: bool = True) -> list[str]:
+           sender: str = "", spec: str = "", strict: bool = True,
+           invite: str = "") -> list[str]:
     """Шаблон → список сообщений. Каждая непустая строка — отдельное сообщение.
     {name}/{имя} — обращение (ФИО директора, если известно), {agency}/{агентство} —
     название агентства, {decision} — «с Романом Анатольевичем» (если ФИО известно)
@@ -412,6 +413,9 @@ def _parts(template: str | None, name: str, agency: str = "", decision: str = ""
     Александр» с аккаунта «Наталья Соколова» палит связку с первой же строки.
     {greeting}/{приветствие} — «добрый день/вечер/утро» по факту времени отправки,
     а не зашитое статично в шаблоне (иначе «добрый день» уходит и в 20:30).
+    {ссылка}/{invite}/{приглашение} — личная пригласительная ссылка ТОГО аккаунта,
+    который пишет, в сообщество «Прогрессивные» (channels/invite_links): по ней видно,
+    кто из аккаунтов приводит людей. Не передали — общая публичная ссылка.
     {спец}/{деятельность}/{specialization} — ЧЕМ человек занимается (из карточки).
     Ради строки «вы тоже занимаетесь {спец}?» — это и есть заход «мы коллеги».
     Если в карточке пусто, вся строка с этим плейсхолдером ВЫПАДАЕТ целиком:
@@ -436,6 +440,9 @@ def _parts(template: str | None, name: str, agency: str = "", decision: str = ""
               "decision": decision or "", "sender": sender or "", "от_кого": sender or "",
               "greeting": greet, "приветствие": greet,
               "спец": sp, "деятельность": sp, "specialization": sp, "специализация": sp}
+    from channels.invite_links import PUBLIC_LINK
+    inv = invite or PUBLIC_LINK
+    values.update({"ссылка": inv, "invite": inv, "приглашение": inv})
     # Плейсхолдеры, без которых строка теряет смысл: пустая специализация превращает
     # «вы тоже занимаетесь {спец}?» в «вы тоже занимаетесь?» — вопрос ни о чём.
     # Такую строку не чиним, а выбрасываем: у половины базы поле не заполнено.
@@ -1531,9 +1538,10 @@ async def run(cid: int, limit: int, test: bool = False,
             from channels.warmup import _knock_text
             parts = [_knock_text(row)]
         else:
+            from channels.invite_links import link_for
             parts = _parts(camp["message_template"], name, row["agency"] or row["name"],
                            _decision_phrase(row), sender=_sender_name(s["acc"]),
-                           spec=_spec_of(row))[:MAX_OPENER_PARTS]
+                           spec=_spec_of(row), invite=link_for(s["id"]))[:MAX_OPENER_PARTS]
         # РЕЗОЛВ — В ОТДЕЛЬНОМ try, НЕ ВМЕСТЕ С ОТПРАВКОЙ.
         #
         # Раньше поиск человека (_resolve_entity: get_entity по @нику, а при неудаче

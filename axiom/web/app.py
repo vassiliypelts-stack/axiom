@@ -4014,6 +4014,53 @@ def _boost_scheduler() -> None:
         time.sleep(60)
 
 
+def _invite_links_scheduler() -> None:
+    """Личные ссылки аккаунтов в «Прогрессивные» (channels/invite_links): новым аккаунтам —
+    ссылка (раз в час), вступления по ссылкам (раз в 5 мин), книжка и просмотры сторис
+    (раз в 6 ч, клиентами слушателя)."""
+    import time
+    time.sleep(150)   # дать слушателю подключить аккаунты
+    while True:
+        try:
+            from channels import invite_links
+            invite_links.tick()
+        except Exception as e:  # noqa: BLE001 — фоновый тик не должен ронять пульт
+            print(f"[invite_links] {e}")
+        time.sleep(60)
+
+
+@app.get("/api/invite_links")
+def invite_links_list() -> JSONResponse:
+    """Личные ссылки аккаунтов в «Прогрессивные» и сколько по каждой вступило."""
+    from channels import invite_links
+    return JSONResponse(invite_links.stats_by_account())
+
+
+@app.post("/api/invite_links/refresh")
+def invite_links_refresh() -> JSONResponse:
+    """Создать недостающие ссылки и подтянуть вступления сейчас, не дожидаясь тика."""
+    from channels import invite_links
+    made = invite_links.ensure_links()
+    joins = invite_links.sync_joins()
+    return JSONResponse({"created": made, "new_joins": joins})
+
+
+@app.post("/api/invite_links/bio")
+def invite_links_bio(payload: dict = Body(...)) -> JSONResponse:
+    """Личная ссылка в био аккаунтов. account_ids — список, или campaign_id — все
+    аккаунты кампании. text — шаблон с {ссылка} (до 70 знаков после подстановки)."""
+    from channels import invite_links
+    ids = [int(x) for x in (payload.get("account_ids") or []) if str(x).isdigit()]
+    if payload.get("campaign_id"):
+        with database.get_conn() as conn:
+            ids += [r["account_id"] for r in conn.execute(
+                "SELECT account_id FROM campaign_accounts WHERE campaign_id=?",
+                (int(payload["campaign_id"]),))]
+    if not ids:
+        return JSONResponse({"error": "не выбраны аккаунты"}, status_code=400)
+    return JSONResponse({"results": invite_links.set_bio(sorted(set(ids)), payload.get("text"))})
+
+
 def _group_post_scheduler() -> None:
     """Раз в минуту: кампании «посты в группы» (channels/group_post) — публикация по
     одному посту с интервалом, счёт вступлений по ссылкам, проверка, жив ли пост.
@@ -4083,6 +4130,7 @@ def _start_scheduler() -> None:
     threading.Thread(target=_read_status_scheduler, daemon=True).start()
     threading.Thread(target=_boost_scheduler, daemon=True).start()
     threading.Thread(target=_group_post_scheduler, daemon=True).start()
+    threading.Thread(target=_invite_links_scheduler, daemon=True).start()
     threading.Thread(target=_wa_supervisor, daemon=True).start()
     # многоаккаунтный слушатель входящих: держит подключёнными все боевые/прогреваемые
     # аккаунты и пишет ответы клиентов в «Диалоги» (авто-ответ — только с активных).
@@ -10188,10 +10236,13 @@ _ACTIVITY_KINDS = [
     ("knock", "Тихий стук в базу", "talk"),
     ("msg_out", "Сообщения людям", "talk"),
     ("msg_in", "Ответы от людей", "talk"),
+    ("my_story_views", "Просмотры своих сторис", "story"),
+    ("invite_join", "Вступили в «Прогрессивные» по ссылке", "invite"),
 ]
 _ACTIVITY_GROUPS = [
     ("join", "Вступления"), ("react", "Реакции"), ("story", "Сторис"),
     ("talk", "Сообщения и комментарии"), ("presence", "Онлайн, чтение, исследование"),
+    ("invite", "Набор в сообщество"),
 ]
 # Действия прогрева лежат в account_activity; остальное — в своих таблицах, где
 # оно и так записано поштучно. Дни считаем по Москве: в ней живёт владелец.
@@ -10245,12 +10296,21 @@ def activity_report(days: int = 7) -> JSONResponse:
             " UNION ALL SELECT account_id, done_at FROM boost_actions WHERE status='done'"
             " UNION ALL SELECT account_id, ts FROM messages WHERE account_id IS NOT NULL AND direction='out'"
             ") GROUP BY a").fetchall()}
+    # Личная ссылка в «Прогрессивные», вступления по ней, друзья в книжке и просмотры
+    # своих сторис (channels/invite_links) — снимок, не зависящий от периода.
+    try:
+        from channels import invite_links
+        extra = invite_links.stats_by_account()
+    except Exception as e:  # noqa: BLE001 — отчёт важнее этих колонок
+        print(f"[activity] invite_links: {e}")
+        extra = {}
     accounts = []
     for a in accs:
         d = dict(a)
         if d["status"] == "archived" and d["id"] not in active_ids:
             continue                       # мёртвые без действий в окне только шумят
         d["last_ts"] = last.get(d["id"])
+        d.update(extra.get(d["id"], {}))
         accounts.append(d)
     return JSONResponse({
         "days": days, "start": start, "prev_start": prev,

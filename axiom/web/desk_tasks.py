@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from db import database
 
@@ -55,6 +56,82 @@ def ensure_schema(conn) -> None:
                      ("started_at", "TEXT"), ("campaign_id", "INTEGER"), ("start_error", "TEXT")):
         if col not in cols:
             conn.execute(f"ALTER TABLE game_tasks ADD COLUMN {col} {typ}")
+    # Расшифровки голосовых из переписки: второй черновик по тому же человеку не платит
+    # Deepgram заново и не ждёт минуту.
+    conn.execute("CREATE TABLE IF NOT EXISTS desk_voice_cache (account_id INTEGER, peer_id INTEGER, "
+                 "msg_id INTEGER, text TEXT, PRIMARY KEY (account_id, peer_id, msg_id))")
+
+
+# ---------------------------------------------------- переписка из Telegram -----
+# В базе Аксиома лежит только то, что прошло через систему. С «родных» номеров Василий
+# годами переписывался руками — эта история есть только в самом Telegram. Чтобы агент
+# писал как Василий и с того места, где остановились, черновик читает чат напрямую
+# через слушатель (второй клиент на ту же сессию открывать нельзя — сгорит ключ).
+HIST_LIMIT = 80        # последних сообщений чата
+VOICE_MAX = 15         # последних голосовых расшифровываем (свои и собеседника)
+VOICE_MAX_SEC = 600    # длиннее 10 минут не расшифровываем
+
+
+async def _tg_history(acc_id: int, row: dict, limit: int = HIST_LIMIT) -> list[dict]:
+    """Последние сообщения чата с человеком, голосовые — с расшифровкой. Старые сверху."""
+    from channels import listener
+    from channels.telegram import _resolve_entity
+    from integrations import stt
+    client = listener.CLIENTS[acc_id]
+    ent = await _resolve_entity(client, row)
+    msgs = [m async for m in client.iter_messages(ent, limit=limit)][::-1]
+    out, voices = [], []
+    for m in msgs:
+        voice = "голосовое" if m.voice else "видео-кружок" if m.video_note else None
+        text = (m.raw_text or "").strip()
+        if not voice and not text:
+            text = "[фото]" if m.photo else "[видео]" if m.video else "[файл]" if m.document else ""
+            if not text:
+                continue          # служебное: звонок, закреп, вступление и т.п.
+        item = {"out": bool(m.out), "ts": m.date.strftime("%Y-%m-%d %H:%M"), "text": text, "voice": voice}
+        out.append(item)
+        if voice:
+            voices.append((item, m))
+    voices = voices[-VOICE_MAX:]
+    with database.get_conn() as conn:
+        cache = {r["msg_id"]: r["text"] for r in conn.execute(
+            "SELECT msg_id, text FROM desk_voice_cache WHERE account_id=? AND peer_id=?", (acc_id, int(ent.id)))}
+
+    async def _one(item: dict, m) -> None:
+        if m.id in cache:
+            item["said"] = cache[m.id]
+            return
+        if (getattr(m.file, "duration", 0) or 0) > VOICE_MAX_SEC:
+            return
+        listener._MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+        target = listener._MEDIA_DIR / f"desk_{acc_id}_{ent.id}_{m.id}{m.file.ext or '.ogg'}"
+        try:
+            saved = await m.download_media(file=str(target))
+            if not saved:
+                return
+            said = await asyncio.to_thread(stt.transcribe, saved, m.file.mime_type)
+        except Exception:  # noqa: BLE001 — одно голосовое не должно ронять черновик
+            return
+        finally:
+            target.unlink(missing_ok=True)      # диск сервера и так почти полон
+        if said:
+            item["said"] = said
+            with database.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO desk_voice_cache VALUES (?,?,?,?)",
+                             (acc_id, int(ent.id), m.id, said))
+
+    await asyncio.gather(*(_one(i, m) for i, m in voices))
+    return out
+
+
+class DeskDraft(BaseModel):
+    tone: str = Field(description="Как Василий общается именно с этим человеком: ты/вы, как обращается, "
+                                  "длина и ритм сообщений, пунктуация и заглавные, эмодзи, любимые слова. "
+                                  "2–4 строки, конкретно, с примерами его фраз.")
+    context: str = Field(description="Контекст отношений и переписки: кто человек, что обсуждали (включая "
+                                     "голосовые), о чём договорились, что осталось открытым, кто написал "
+                                     "последним и когда. 2–5 строк, только факты из переписки.")
+    text: str = Field(description="Первое сообщение. 1–3 строки, каждая строка уйдёт отдельным сообщением.")
 
 
 def desk_campaign(conn) -> dict:
@@ -157,23 +234,69 @@ def draft(data: dict = Body(...)) -> JSONResponse:
         c = _contact(conn, t)
         if not c:
             return JSONResponse({"error": "в задаче нет человека"}, status_code=400)
-        hist = [dict(m) for m in conn.execute(
-            "SELECT direction, text, ts FROM messages WHERE contact_id=? ORDER BY id DESC LIMIT 20",
-            (c["id"],))][::-1]
+        db_hist = [{"out": m["direction"] == "out", "ts": (m["ts"] or "")[:16], "text": m["text"] or "",
+                    "voice": None, "wa": m["channel"] == "whatsapp"} for m in conn.execute(
+            "SELECT direction, text, ts, channel FROM messages WHERE contact_id=? ORDER BY id DESC LIMIT ?",
+            (c["id"], HIST_LIMIT))][::-1]
+    # Telegram: читаем сам чат с выбранного номера (там и ручная переписка, и голосовые).
+    # WhatsApp истории не отдаёт — по нему берём то, что лежит в базе.
+    channel = data.get("channel") or "telegram"
+    acc_id = int(data.get("account_id") or 0) or _last_account_for(c["id"], channel)
+    hist, src = db_hist, "база Аксиома"
+    if channel == "telegram" and acc_id:
+        from channels import listener
+        if acc_id in listener.CLIENTS and listener._LOOP is not None:
+            try:
+                tg = asyncio.run_coroutine_threadsafe(_tg_history(acc_id, c), listener._LOOP).result(timeout=180)
+                hist = sorted(tg + [m for m in db_hist if m["wa"]], key=lambda m: m["ts"])
+                src = "чат Telegram" + (" + WhatsApp из базы" if any(m["wa"] for m in db_hist) else "")
+            except Exception as e:  # noqa: BLE001 — нет чата/не резолвится: остаётся база
+                src = f"база Аксиома (Telegram не прочитан: {type(e).__name__})"
     name = c.get("person_name") or c.get("name") or ""
-    lines = "\n".join(f"{'Василий' if m['direction'] == 'out' else name or 'Он'} ({(m['ts'] or '')[:10]}): {m['text']}"
-                      for m in hist) or "(переписки ещё не было)"
+
+    def _line(m: dict) -> str:
+        who = "Василий" if m["out"] else name or "Собеседник"
+        body = m["text"]
+        if m.get("voice"):
+            said = m.get("said")
+            body = f"[{m['voice']}] {said}" if said else f"[{m['voice']}, не расшифровано]"
+            if m["text"]:
+                body += f" (подпись: {m['text']})"
+        return f"{who} ({m['ts']}{', WA' if m.get('wa') else ''}): {body}"
+
+    lines = "\n".join(_line(m) for m in hist) or "(переписки ещё не было)"
+    voices_n = sum(1 for m in hist if m.get("voice"))
     user = (f"Задача Василия: {t['text']}\nКомментарий Василия (цель): {data.get('comment') or '—'}\n"
-            f"Мессенджер: {data.get('channel') or 'telegram'}\nСобеседник: {name}\n\n"
-            f"Прошлая переписка:\n{lines}\n\n"
-            "Напиши ПЕРВОЕ сообщение, с которого Василий начнёт этот разговор сейчас. 1–3 коротких "
-            "строки, каждая строка — отдельное сообщение. Только сам текст, без кавычек и пояснений.")
+            f"Мессенджер: {channel}\nСобеседник: {name}\nСейчас: {datetime.utcnow():%Y-%m-%d %H:%M} UTC\n\n"
+            f"Переписка ({src}), старые сверху. Голосовые даны расшифровкой после метки:\n{lines}\n\n"
+            "Сделай по шагам.\n"
+            "1. tone — разбери, как ВАСИЛИЙ пишет ИМЕННО ЭТОМУ человеку (только его сообщения и голосовые): "
+            "ты или вы, как обращается по имени, длина сообщений, с заглавной или нет, ставит ли точки, "
+            "эмодзи, скобочки, характерные слова и обороты. Нет его сообщений — напиши «переписки нет, "
+            "стиль по умолчанию: коротко, на вы».\n"
+            "2. context — о чём реально шла речь (и в голосовых), договорённости, обещания, что повисло, "
+            "кто замолчал последним и сколько прошло времени.\n"
+            "3. text — ПЕРВОЕ сообщение, с которого Василий начнёт разговор сейчас, ради цели из "
+            "комментария. Пиши ровно в его манере из п.1, так, чтобы человек не отличил от Василия: "
+            "та же длина, регистр, пунктуация, обращение. Продолжай с того места, где остановились, "
+            "сошлись на конкретику из переписки, не здоровайся заново, если общались недавно. "
+            "Не выдумывай того, чего нет в переписке и комментарии. 1–3 коротких строки, каждая — "
+            "отдельное сообщение, без кавычек.")
     try:
-        text = llm.text(config.agent_model(camp["id"]), system=camp["agent_prompt"] or DESK_PROMPT,
-                        messages=[{"role": "user", "content": user}], max_tokens=400)
+        d = llm.structured(config.agent_model(camp["id"]), system=camp["agent_prompt"] or DESK_PROMPT,
+                           messages=[{"role": "user", "content": user}], output_format=DeskDraft,
+                           max_tokens=1500, timeout=120)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"агент не ответил: {e}"}, status_code=502)
-    return JSONResponse({"text": (text or "").replace("**", "").strip()})
+    insight = f"Стиль Василия с этим человеком: {d.tone.strip()}\nКонтекст переписки: {d.context.strip()}"
+    return JSONResponse({"text": (d.text or "").replace("**", "").strip(), "insight": insight,
+                         "source": src, "messages": len(hist), "voices": voices_n,
+                         "voices_heard": sum(1 for m in hist if m.get("said"))})
+
+
+def _last_account_for(contact_id: int, channel: str) -> int | None:
+    with database.get_conn() as conn:
+        return _last_account(conn, contact_id, channel)
 
 
 async def _tg_send(acc_id: int, row: dict, parts: list[str]) -> tuple[int, list[int]]:
@@ -211,6 +334,11 @@ def start(data: dict = Body(...)) -> JSONResponse:
             return JSONResponse({"error": "этого номера нет в команде кампании «%s»" % camp["name"]}, status_code=400)
         # Контекст для агента и снятие старых пауз: разговор начинается заново по этой задаче.
         ctx = f"Задача с рабочего стола ({datetime.now():%d.%m}): {t['text']}." + (f" Цель: {comment}" if comment else "")
+        insight = (data.get("insight") or "").strip()
+        if insight:
+            # Разбор переписки из черновика: агент пишет в манере Василия весь диалог, а не
+            # только первое сообщение (в базе ручной переписки с «родных» номеров нет).
+            ctx += "\n" + insight[:2000] + "\nПиши каждое сообщение в этом стиле."
         conn.execute("UPDATE contacts SET agent_context=?, hot_since=NULL WHERE id=?", (ctx, c["id"]))
         conn.execute("DELETE FROM campaign_paused_contacts WHERE campaign_id=? AND contact_id=?",
                      (camp["id"], c["id"]))

@@ -295,6 +295,11 @@ def _haiku_no_thinking(model: str, kw: dict) -> None:
     и ниже (по умолчанию medium). 03.12.2026: кампании переведены с Haiku 4.5 на 5.5."""
     if "haiku" in model and "haiku-4" not in model and "haiku-3" not in model:
         kw.setdefault("thinking", {"type": "disabled"})
+    # Sonnet 5.x тоже размышляет по умолчанию. 07.12.2026 черновик «▶ Старт» (лимит 400)
+    # приходил пустым или обрезанным на полуслове 2 раза из 3. «disabled» эта модель не
+    # принимает (400 invalid_request_error) — выключается значением between_tools.
+    elif "sonnet-5" in model:
+        kw.setdefault("thinking", {"type": "between_tools"})
 
 
 def text(spec: str, system: "str | list[dict] | None", messages: list[dict], max_tokens: int = 500,

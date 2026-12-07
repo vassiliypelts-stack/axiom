@@ -619,27 +619,47 @@
         <select data-acc></select></div>
       <div class="hist">${hist}</div>
       <div class="row"><button data-draft>✍️ Черновик от агента</button><span class="gm-hint" data-st></span></div>
+      <label data-insl style="display:none">Что агент понял из переписки (стиль и контекст — агент держит это весь диалог, можно поправить)</label>
+      <textarea data-ins style="display:none;min-height:90px"></textarea>
       <textarea data-tx style="min-height:110px" placeholder="Первое сообщение. Каждая строка уйдёт отдельным сообщением."></textarea>
       <div class="row" style="justify-content:flex-end"><button data-x>Отмена</button><button data-send style="font-weight:700">Отправить и передать агенту</button></div></div>`;
     document.body.appendChild(m);
     const $m = s => m.querySelector(s), ch = () => m.querySelector('[name=gm-ch]:checked')?.value || 'telegram';
     const fillAcc = () => { const o = accOpts(ch()); $m('[data-acc]').innerHTML = o || '<option value="">нет номера с этим мессенджером в команде кампании</option>'; };
     fillAcc(); m.querySelectorAll('[name=gm-ch]').forEach(r => r.onchange = fillAcc);
-    $m('[data-x]').onclick = () => m.remove();
-    m.onclick = e => { if (e.target === m) m.remove(); };
+    // Автосохранение: окно закрылось (клик мимо, «Отмена», перезагрузка) — набранное
+    // вернётся при следующем «▶ Старт» по этой задаче. Чистится после отправки.
+    const KEY = 'gm-start-' + taskId, FIELDS = ['cm', 'tx', 'ins'];
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved) FIELDS.forEach(f => { if (saved[f]) $m(`[data-${f}]`).value = saved[f]; });
+    if (saved && saved.ins) $m('[data-ins]').style.display = $m('[data-insl]').style.display = '';
+    const autosave = () => localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(FIELDS.map(f => [f, $m(`[data-${f}]`).value]))));
+    FIELDS.forEach(f => $m(`[data-${f}]`).addEventListener('input', autosave));
+    $m('[data-x]').onclick = () => { autosave(); m.remove(); };
+    // Клик мимо окна больше НЕ закрывает его: так терялся набранный комментарий.
     $m('[data-draft]').onclick = async () => {
-      $m('[data-st]').textContent = 'агент пишет…';
-      try { const d = await post('/api/desk/draft', {task_id: taskId, comment: $m('[data-cm]').value, channel: ch()});
-        $m('[data-tx]').value = d.text; $m('[data-st]').textContent = 'поправьте, если нужно'; }
+      $m('[data-st]').textContent = 'агент читает переписку и слушает голосовые… до 1–2 минут';
+      $m('[data-draft]').disabled = true;
+      try { const d = await Promise.race([
+              post('/api/desk/draft', {task_id: taskId, comment: $m('[data-cm]').value, channel: ch(),
+                                       account_id: +$m('[data-acc]').value || 0}),
+              new Promise((_, no) => setTimeout(() => no(new Error('агент не ответил за 4 минуты, нажмите ещё раз')), 240000))]);
+        $m('[data-tx]').value = d.text;
+        setTimeout(autosave);
+        $m('[data-ins]').value = d.insight || ''; $m('[data-ins]').style.display = $m('[data-insl]').style.display = '';
+        $m('[data-st]').textContent = `прочитал ${d.messages} сообщ. (${d.source})` +
+          (d.voices ? `, голосовых ${d.voices_heard} из ${d.voices}` : '') + ' — поправьте, если нужно'; }
       catch (e) { $m('[data-st]').textContent = 'Ошибка: ' + e.message; }
+      $m('[data-draft]').disabled = false;
     };
     $m('[data-send]').onclick = async () => {
       const text = $m('[data-tx]').value.trim(), acc = +$m('[data-acc]').value;
       if (!text) { $m('[data-st]').textContent = 'сначала текст сообщения'; return; }
       if (!acc) { $m('[data-st]').textContent = 'выберите номер'; return; }
       $m('[data-send]').disabled = true; $m('[data-st]').textContent = 'отправляю…';
-      try { const r = await post('/api/desk/start', {task_id: taskId, channel: ch(), account_id: acc, comment: $m('[data-cm]').value, text});
-        m.remove(); reload(); if (r.queued) setTimeout(reload, 20000); }
+      try { const r = await post('/api/desk/start', {task_id: taskId, channel: ch(), account_id: acc, comment: $m('[data-cm]').value, text,
+                                                       insight: $m('[data-ins]').value});
+        localStorage.removeItem(KEY); m.remove(); reload(); if (r.queued) setTimeout(reload, 20000); }
       catch (e) { $m('[data-send]').disabled = false; $m('[data-st]').textContent = 'Ошибка: ' + e.message; }
     };
   }

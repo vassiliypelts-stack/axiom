@@ -29,7 +29,7 @@ BOT = "SpamBot"
 AUTO_AFTER_HOURS = 72
 REPEAT_DAYS = 7
 DAILY_CAP = 5
-MAX_STEPS = 7
+MAX_STEPS = 12
 
 # Кнопки, которые ведут к апелляции. Сначала «это ошибка/апелляция», потом «да».
 _GO_LONG = ("mistake", "ошибк", "appeal", "апелляц", "submit", "подать", "complaint",
@@ -63,45 +63,47 @@ _LANG_NAME = {"ru": "русском", "en": "английском", "es": "ис�
 # запятая, опечатка, скобочка или эмодзи. Это и запасной пул без LLM, и образец манеры
 # для LLM (решение владельца 07.12.2026: «похоже на человека, с ошибками и эмодзи»).
 _FALLBACK = {
+    # Без оправданий (решение владельца 09.12.2026): не извиняемся, не обещаем исправиться,
+    # нарушений не признаём. Спокойно: пользуюсь как обычно, считаю ошибкой, прошу проверить.
     "ru": [
-        "здравствуйте, у меня заморозили аккаунт, я не понимаю за что. пользуюсь телеграмом по работе, если кому то мои сообщения не понравились извините, больше так не буду. проверьте пожалуйста 🙏",
-        "Добрый день. Аккаунт заморожен, думаю это ошибка. Пишу людям по работе, никого не хотел задеть. Если что не так - учту, буду писать только знакомым. Помогите разблокировать пожалуйста",
-        "Здравствуйте! Мне очень нужен этот аккаунт, тут вся работа и общение( Если кому то писал зря, прошу прощения. Посмотрите пожалуйста еще раз",
-        "привет, поддержка) номер заморозили, а я им пользуюсь каждый день для работы. если кто то пожаловался - извиняюсь, впредь пишу только тем кто меня знает. разморозьте плиз",
-        "Здравствуйте. не знаю почему аккаунт ограничили. общаюсь по работе с клиентами, спам не рассылаю намеренно. Если где-то перегнул, извините. прошу снять ограничение",
-        "Добрый вечер. Заморозили акк, это наверное ошибка. Пользуюсь для рабочих переписок. Если кого то побеспокоил, сорри, такого больше не будет. Очень прошу проверить 🙏",
-        "здравствуйте. пишу по поводу заморозки. телеграм нужен для работы, без него как без рук(( если мои сообщения кому то были не в тему - извините, исправлюсь. спасибо",
-        "Здраствуйте, аккаунт заморожен. Я обычный пользователь, переписываюсь по работе. Если кому-то написал лишнее, приношу извинения, буду аккуратнее. Проверьте пожалуйста",
-        "Добрый день! Вижу что аккаунт заморожен. Не понимаю причину, может по ошибке? Если были жалобы - извиняюсь, теперь пишу только своим контактам. Буду благодарен за помощь)",
-        "здравствуйте, разблокируйте пожалуйста аккаунт. он мне нужен для работы и связи с людьми. если кого-то задел своими сообщениями, простите, больше не повторится",
+        "здравствуйте, у меня заморозили аккаунт, не понимаю за что. пользуюсь телеграмом каждый день по работе и с близкими. проверьте пожалуйста 🙏",
+        "Добрый день. Аккаунт заморожен, уверен что это ошибка. Пользуюсь им как обычно, для работы и общения. Прошу проверить и снять ограничение",
+        "Здравствуйте! Мне очень нужен этот аккаунт, тут вся работа и общение( Думаю заморозили по ошибке. Посмотрите пожалуйста еще раз",
+        "привет, поддержка) номер заморозили, а я им пользуюсь каждый день, ничего такого не делаю. разморозьте плиз",
+        "Здравствуйте. не знаю почему аккаунт ограничили. общаюсь с клиентами и знакомыми, всё как обычно. прошу разобраться и снять ограничение",
+        "Добрый вечер. Заморозили акк, это наверное ошибка. Пользуюсь для рабочих переписок и чатов. Очень прошу проверить 🙏",
+        "здравствуйте. пишу по поводу заморозки. телеграм нужен для работы, без него как без рук(( уверен что это ошибка, проверьте пожалуйста. спасибо",
+        "Здраствуйте, аккаунт заморожен. Я обычный пользователь, переписываюсь по работе. Не понимаю в чем причина. Проверьте пожалуйста",
+        "Добрый день! Вижу что аккаунт заморожен. Причину не понимаю, может по ошибке? Буду благодарен если посмотрите)",
+        "здравствуйте, разблокируйте пожалуйста аккаунт. он мне нужен для работы и связи с людьми, считаю что ограничение ошибочное",
     ],
     "en": [
-        "hi, my account got frozen and i think its a mistake. i use telegram for work. if my messages bothered anyone im sorry, from now on i only write to people i know. please check 🙏",
-        "Hello. Not sure why my account was frozen, I use it every day for work. If I wrote to someone who didnt want it, I apologize. Could you please lift the restriction",
-        "Hi there! My account is frozen and I really need it for work :( If any message was unwanted I'm sorry, won't happen again. please take another look",
-        "hello support, my number was frozen. i only use telegram for work chats. if someone complained, sorry about that, ill be more careful. thanks",
-        "Hi. I think my account was frozen by mistake? I message people for work, never meant to annoy anyone. If I did, I'm sorry. Please unfreeze it",
-        "hey, can you please check my account, it says frozen. telegram is how i keep in touch with clients. sorry if i bothered anyone, i'll only write to my contacts now",
-        "Hello, my acount is frozen and I dont understand why. I use it for work and with friends. If something was wrong I apologize, please give me another chance 🙏",
-        "Hi! Please help, my account got restricted. I use it for work. If my messages were too much for someone, I'm sorry. I'll be careful from now on. Thank you",
-        "hello. account frozen, probably an error. i only text people about work. if anyone found it annoying sorry, wont happen again. please review",
-        "Hi, writing about my frozen account. I really need it for work. If I contacted someone who didnt want it, I apologize. Thanks for checking",
+        "hi, my account got frozen and i think its a mistake. i use telegram every day for work and family. please check 🙏",
+        "Hello. Not sure why my account was frozen, I use it as usual for work and chats. Could you please lift the restriction",
+        "Hi there! My account is frozen and I really need it for work :( I believe its an error. please take another look",
+        "hello support, my number was frozen. i use telegram every day, nothing unusual. please unfreeze it",
+        "Hi. I think my account was frozen by mistake? I message clients and friends, same as always. Please review it",
+        "hey, can you please check my account, it says frozen. telegram is how i keep in touch with clients and friends. thanks",
+        "Hello, my acount is frozen and I dont understand why. I use it for work and with friends. Please check it 🙏",
+        "Hi! Please help, my account got restricted. I use it for work daily. I'm sure its an error. Thank you",
+        "hello. account frozen, probably an error. i use it normally for work. please review and remove the restriction",
+        "Hi, writing about my frozen account. I really need it for work and I dont see any reason for this. Thanks for checking",
     ],
     "es": [
-        "hola, me congelaron la cuenta y creo que es un error. uso telegram para trabajar, si a alguien le molesto un mensaje mio lo siento. por favor revisen 🙏",
-        "Buenas. No entiendo porque congelaron mi cuenta, la necesito para el trabajo. Si le escribi a alguien que no queria, pido disculpas. Me ayudan a desbloquearla?",
-        "Hola! mi cuenta esta congelada y la uso todos los dias para trabajar :( si algun mensaje fue molesto perdon, no se repite. gracias",
-        "hola soporte, congelaron mi numero. solo lo uso para chats de trabajo. si alguien se quejo disculpen, voy a tener mas cuidado",
-        "Buenas tardes. Creo que mi cuenta fue congelada por error. Escribo a gente por trabajo, nunca quise molestar. Si lo hice, lo siento. Por favor quiten la restriccion",
-        "hola, pueden revisar mi cuenta porfa? dice congelada. telegram es como hablo con clientes. perdon si moleste a alguien, desde ahora solo escribo a mis contactos",
-        "Hola, mi cuenta esta congelada y no se por que. La uso para trabajo y con amigos. Si algo estuvo mal pido disculpas, denme otra oportunidad 🙏",
-        "Hola! Ayuda por favor, me restringieron la cuenta. La uso para trabajar. Si mis mensajes fueron demasiado para alguien, perdon. Gracias",
-        "hola. cuenta congelada, seguro es un error. solo escribo por trabajo. si a alguien le molesto disculpas, no vuelve a pasar. revisen porfavor",
-        "Buenas, escribo por mi cuenta congelada. De verdad la necesito para trabajar. Si contacte a alguien que no queria, lo siento mucho. Gracias por revisar",
+        "hola, me congelaron la cuenta y creo que es un error. uso telegram todos los dias para trabajar y con mi familia. por favor revisen 🙏",
+        "Buenas. No entiendo porque congelaron mi cuenta, la uso normal para el trabajo. Me ayudan a desbloquearla?",
+        "Hola! mi cuenta esta congelada y la necesito para trabajar :( creo que es un error. gracias",
+        "hola soporte, congelaron mi numero. lo uso todos los dias, nada raro. por favor quiten el bloqueo",
+        "Buenas tardes. Creo que mi cuenta fue congelada por error. Escribo a clientes y amigos como siempre. Por favor revisen",
+        "hola, pueden revisar mi cuenta porfa? dice congelada. telegram es como hablo con clientes y amigos",
+        "Hola, mi cuenta esta congelada y no se por que. La uso para trabajo y con amigos. Revisen por favor 🙏",
+        "Hola! Ayuda por favor, me restringieron la cuenta. La uso para trabajar todos los dias, seguro es un error. Gracias",
+        "hola. cuenta congelada, seguro es un error. la uso normal para el trabajo. revisen porfavor",
+        "Buenas, escribo por mi cuenta congelada. De verdad la necesito para trabajar y no veo ningun motivo. Gracias por revisar",
     ],
-    "pt": ["oi, minha conta foi congelada e acho que foi um erro. uso o telegram pra trabalhar, se alguma mensagem incomodou alguem desculpa. por favor revisem 🙏",
-           "Olá. Não entendo por que congelaram minha conta, preciso dela pro trabalho. Se escrevi pra quem não queria, peço desculpas. Podem desbloquear?"],
-    "uz": ["Assalomu alaykum, akkauntim muzlatildi, menimcha xato. Telegramdan ish uchun foydalanaman. Kimgadir xabarim yoqmagan bo'lsa uzr. Iltimos tekshirib ko'ring 🙏"],
+    "pt": ["oi, minha conta foi congelada e acho que foi um erro. uso o telegram todo dia pra trabalhar. por favor revisem 🙏",
+           "Olá. Não entendo por que congelaram minha conta, uso normal pro trabalho. Podem desbloquear?"],
+    "uz": ["Assalomu alaykum, akkauntim muzlatildi, menimcha xato. Telegramdan har kuni ish uchun foydalanaman. Iltimos tekshirib ko'ring 🙏"],
 }
 
 # Манера письма для LLM — каждый раз одна случайная, чтобы тексты не были «из одной руки».
@@ -147,7 +149,7 @@ def _humanize(text: str, rnd: random.Random | None = None) -> str:
 
 
 _MALE_A = {"илья", "никита", "кузьма", "фома", "лука", "саша", "миша", "женя"}
-_FEM_FORMS = [("не хотел ", "не хотела "), ("благодарен", "благодарна"), ("перегнул", "перегнула"),
+_FEM_FORMS = [("уверен ", "уверена "), ("не хотел ", "не хотела "), ("благодарен", "благодарна"), ("перегнул", "перегнула"),
               ("написал ", "написала "), ("писал ", "писала "), ("побеспокоил", "побеспокоила"),
               ("задел ", "задела "), ("контактировал", "контактировала")]
 
@@ -217,9 +219,9 @@ def appeal_text(lang: str, acc: dict | None = None) -> str:
                 f"Telegram на {_LANG_NAME.get(lang, 'английском')} языке, 2–4 коротких предложения, "
                 "как живой человек пишет с телефона: без канцелярита, без списков, без кавычек; "
                 "допустимы мелкие огрехи — строчная буква в начале, пропущенная запятая, одна опечатка, "
-                "скобочка ) или ( , максимум один эмодзи. Манера на этот раз: {manner}. Смысл: считаешь заморозку ошибкой, пользуешься Telegram для работы и "
-                "общения; если кому-то сообщения показались лишними — извиняешься и дальше пишешь "
-                "только знакомым или тем, кто написал сам; просишь проверить и снять ограничение. "
+                "скобочка ) или ( , максимум один эмодзи. Манера на этот раз: {manner}. Смысл: считаешь заморозку ошибкой, пользуешься Telegram как обычно — для работы и "
+                "общения; спокойно просишь проверить и снять ограничение. НЕ извиняйся, НЕ оправдывайся, "
+                "НЕ обещай исправиться и не признавай нарушений. "
                 "НЕ выдумывай фактов (что взломали, что никому не писал, что кто-то другой пользовался). "
                 "Формулировки каждый раз свои, образец ниже не копируй — только почувствуй тон. "
                 "Верни только текст обращения."
@@ -330,9 +332,30 @@ async def _wait_bot(client, seen: set, timeout: float = 25.0):
     return None
 
 
-async def run_appeal(client, text_fn) -> dict:
-    """Пройти диалог с @SpamBot. text_fn() -> str даёт текст апелляции (зовётся один раз,
-    только когда бот просит описать). Возвращает {status, transcript, link, text}."""
+# Вопросы бота ПОСЛЕ текста апелляции (живой диалог 07.12.2026: «Please enter your full
+# legal name.»). Ключ — что отвечать из answers; неизвестный вопрос — стоп, нужны руки.
+_FIELDS = {
+    "name": ("legal name", "full name", "your name", "полное имя", "фио", "имя и фамил",
+             "nombre completo", "nome completo"),
+    "email": ("e-mail", "email", "почт", "correo"),
+}
+
+
+def field_asked(text: str) -> str | None:
+    low = (text or "").lower()
+    for key, marks in _FIELDS.items():
+        if any(m in low for m in marks):
+            return key
+    return None
+
+
+async def run_appeal(client, text_fn, answers: dict | None = None) -> dict:
+    """Пройти диалог с @SpamBot до конца. text_fn() -> str даёт текст апелляции (зовётся
+    один раз, когда бот просит описать). answers — ответы на анкету бота после текста
+    ({"name": ..., "email": ...}); нет ответа на вопрос — стоп needs_human с вопросом.
+    «sent» — только когда бот явно подтвердил приём. Возвращает {status, transcript, link,
+    text, question}."""
+    answers = answers or {}
     tr: list[str] = []
     seen: set = set()
     for m in await client.get_messages(BOT, limit=4):
@@ -345,23 +368,38 @@ async def run_appeal(client, text_fn) -> dict:
         await client.send_message(BOT, msg)
         tr.append(f"› {msg}")
 
-    def result(status: str, link: str | None = None) -> dict:
-        return {"status": status, "transcript": "\n".join(tr), "link": link, "text": sent_text}
+    def result(status: str, link: str | None = None, question: str | None = None) -> dict:
+        return {"status": status, "transcript": "\n".join(tr), "link": link, "text": sent_text,
+                "question": question}
 
     await _pause(2, 6)
     await say("/start")
     for _ in range(MAX_STEPS):
         m = await _wait_bot(client, seen)
         if m is None:
-            return result("sent" if sent_text else "failed")
+            # Бот замолчал после нашего ответа — подтверждения нет, «подана» не пишем.
+            return result("needs_human" if sent_text else "failed")
         body = m.message or ""
         buttons = [b for row in (m.buttons or []) for b in row]
         labels = [b.text for b in buttons]
         tr.append(f"‹ {body}" + (f"\n  [{' | '.join(labels)}]" if labels else ""))
 
         if sent_text:
-            # После нашего текста бот благодарит / говорит «передали модераторам».
-            return result("sent")
+            # После текста бот или подтверждает приём, или задаёт вопросы анкеты.
+            key = field_asked(body)
+            if is_done(body) and not key:
+                return result("sent")
+            if key and answers.get(key):
+                await _pause(6, 18)
+                await say(answers[key])
+                continue
+            idx = pick_button(labels)
+            if idx is not None and not _web_button([buttons[idx]]):
+                await _pause(3, 9)
+                await buttons[idx].click()
+                tr.append(f"› [нажал: {labels[idx]}]")
+                continue
+            return result("needs_human", find_link(body, buttons), question=body[:300])
         if is_free(body) and not buttons:
             return result("already_ok")
         idx = pick_button(labels)
@@ -406,8 +444,12 @@ def _save(acc: dict, res: dict, how: str) -> None:
             "already_ok": (f"✅ @SpamBot: ограничений нет — «{who}»", "good"),
             "needs_human": (f"✋ Апелляция требует рук: «{who}»", "warn"),
         }.get(res["status"], (f"⚠️ Апелляция не прошла: «{who}»", "warn"))
-        text = res.get("link") and f"Бот отправил на форму: {res['link']}" or \
-            (res.get("text") or (res["transcript"] or "")[-400:])
+        if res.get("link"):
+            text = f"Бот отправил на форму: {res['link']}"
+        elif res.get("question"):
+            text = f"Бот спрашивает: «{res['question']}» — ответ не задан, апелляция не дошла до конца."
+        else:
+            text = res.get("text") or (res["transcript"] or "")[-400:]
         database.add_event(conn, "ban", title, text, level=level, account_id=acc["id"])
 
 
@@ -425,6 +467,25 @@ def draft(acc_id: int) -> dict:
             "appeal_log": acc.get("appeal_log")}
 
 
+def answers_for(conn, acc: dict) -> dict:
+    """Ответы на анкету @SpamBot после текста. Имя — настройка appeal_legal_name:
+    пусто = не отвечаем (стоп «нужны руки»); «@account» = имя из профиля аккаунта;
+    иначе — этот текст как есть. Почта — appeal_email (пусто = не отвечаем)."""
+    out = {}
+    mode = (database.get_setting(conn, "appeal_legal_name", "") or "").strip()
+    if mode == "@account":
+        raw = (acc.get("tg_name") or acc.get("label") or "").strip()
+        nm = re.sub(r"\d+", "", raw).strip()
+        if nm:
+            out["name"] = nm
+    elif mode:
+        out["name"] = mode
+    email = (database.get_setting(conn, "appeal_email", "") or "").strip()
+    if email:
+        out["email"] = email
+    return out
+
+
 def appeal_account(acc_id: int, how: str = "вручную", force: bool = False,
                    text: str | None = None) -> dict:
     """Подать апелляцию одного номера (блокирующе, до ~4 мин). Зовётся из потока.
@@ -436,7 +497,9 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
         acc = dict(row)
         if not acc.get("tg_session"):
             return {"ok": False, "error": "у аккаунта нет сессии"}
-        if acc.get("appeal_at") and not force:
+        # Повтор блокируем только после настоящей подачи; застрявшую на вопросе бота
+        # (needs_human) или неудачную (failed) можно пройти снова сразу.
+        if acc.get("appeal_at") and acc.get("appeal_status") in ("sent", "already_ok") and not force:
             last = datetime.strptime(acc["appeal_at"][:19], "%Y-%m-%d %H:%M:%S")
             if datetime.utcnow() - last < timedelta(days=REPEAT_DAYS):
                 days = (datetime.utcnow() - last).days
@@ -445,12 +508,13 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
                                               f"Повторно — не раньше чем через {REPEAT_DAYS} дн.",
                         "transcript": acc.get("appeal_log")}
         lang = account_lang(conn, acc)
+        answers = answers_for(conn, acc)
 
     def text_fn() -> str:
         return (text or "").strip() or appeal_text(lang, acc)
 
     try:
-        res = _run_with_client(acc, lambda c: run_appeal(c, text_fn))
+        res = _run_with_client(acc, lambda c: run_appeal(c, text_fn, answers))
     except Exception as e:  # noqa: BLE001
         _log(f"#{acc_id}: {type(e).__name__}: {e}")
         return {"ok": False, "error": f"не удалось связаться с @SpamBot: {e}"}
@@ -500,7 +564,13 @@ def due_accounts(conn) -> list[dict]:
         "SELECT * FROM accounts WHERE frozen_at IS NOT NULL AND status<>'archived' "
         "AND COALESCE(protected,0)=0 AND COALESCE(session_alive,1)<>0 "
         "AND COALESCE(tg_session,'')<>'' "
-        f"AND (appeal_at IS NULL OR appeal_at < datetime('now','-{REPEAT_DAYS} day'))").fetchall()
+        "AND (appeal_at IS NULL "
+        f" OR (appeal_status IN ('sent','already_ok') AND appeal_at < datetime('now','-{REPEAT_DAYS} day'))"
+        " OR (appeal_status='failed' AND appeal_at < datetime('now','-1 day'))"
+        # застрявшие на вопросе бота — снова, только когда задан ответ (имя)
+        + (" OR (appeal_status='needs_human' AND appeal_at < datetime('now','-2 hour'))"
+           if (database.get_setting(conn, "appeal_legal_name", "") or "").strip() else "")
+        + ")").fetchall()
     out = []
     for r in rows:
         since = frozen_since(conn, r["id"]) or r["frozen_at"]

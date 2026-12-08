@@ -49,11 +49,24 @@ class FakeBot:
         return _Ctx()
 
 
-def run(bot):
+def run(bot, answers=None):
     async def fast(*_a, **_k):
         return None
     with patch.object(ap, "_pause", fast), patch.object(ap.asyncio, "sleep", fast):
-        return asyncio.run(ap.run_appeal(bot, lambda: "Здравствуйте, это ошибка"))
+        return asyncio.run(ap.run_appeal(bot, lambda: "Здравствуйте, это ошибка", answers))
+
+
+# Живой диалог @SpamBot 07.12.2026 (из appeal_log на сервере).
+REAL = [
+    ("Your account was blocked for violations of the Telegram Terms of Service based on user "
+     "reports confirmed by our moderators.",
+     ["Understood", "I won't do it again", "My account was hacked", "This is a mistake"]),
+    ("If you think your account was blocked by mistake, you can submit a complaint. All complaints "
+     "will be reviewed by the team's supervisor. Would you like to submit a complaint?", ["No", "Yes"]),
+    ("Please write us more details about your case. Why do you think your account was blocked, "
+     "what went wrong?", []),
+    ("Please enter your full legal name.", []),
+]
 
 
 class AppealTest(unittest.TestCase):
@@ -79,6 +92,26 @@ class AppealTest(unittest.TestCase):
         self.assertEqual(bot.clicked, ["This is a mistake"])
         self.assertEqual(bot.sent, ["/start", "Здравствуйте, это ошибка"])
 
+    def test_real_dialog_stops_on_legal_name_without_answer(self):
+        bot = FakeBot(REAL)
+        r = run(bot)
+        self.assertEqual(r["status"], "needs_human")
+        self.assertIn("legal name", r["question"])
+        self.assertEqual(bot.clicked, ["This is a mistake", "Yes"])
+
+    def test_real_dialog_answers_name_and_waits_for_confirmation(self):
+        bot = FakeBot(REAL + [("Thank you! Your complaint has been submitted.", [])])
+        r = run(bot, {"name": "Ivan Petrov"})
+        self.assertEqual(r["status"], "sent")
+        self.assertEqual(bot.sent, ["/start", "Здравствуйте, это ошибка", "Ivan Petrov"])
+
+    def test_texts_do_not_apologize(self):
+        bad = ("извин", "прост", "sorry", "apolog", "disculp", "perdon", "desculp", "uzr",
+               "больше не", "won't happen", "no se repite")
+        for lang, pool in ap._FALLBACK.items():
+            for t in pool:
+                self.assertFalse(any(b in t.lower() for b in bad), t)
+
     def test_web_form_stops_for_human(self):
         bot = FakeBot([("Your account is frozen. Submit an appeal:",
                         [("Submit appeal", "https://telegram.org/appeal?x=1", "KeyboardButtonUrl")])])
@@ -103,7 +136,7 @@ class AppealTest(unittest.TestCase):
         self.assertTrue(ap._is_female({"label": "Полина633"}))
         self.assertFalse(ap._is_female({"label": "Никита634"}))
         self.assertFalse(ap._is_female({"label": "Василий"}))
-        self.assertIn("не хотела ", ap._gender_ru("никого не хотел задеть", {"label": "Елена641"}))
+        self.assertIn("уверена ", ap._gender_ru("уверен что это ошибка", {"label": "Елена641"}))
 
     def test_every_main_language_has_ten(self):
         for lang in ("ru", "en", "es"):

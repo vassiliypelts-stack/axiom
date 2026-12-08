@@ -1039,12 +1039,12 @@ const SB_TIP="Спамблок @SpamBot: писать первым незнак�
 // можно, писать новым людям, вступать в группы и выкладывать сторис — нет.
 const FROZEN_TIP="Telegram заморозил номер: писать новым людям, вступать в группы и выкладывать сторис нельзя, читать и отвечать в старых диалогах можно. Из холодной рассылки выведен. Разморозка — кнопкой «📨 Апелляция» в карточке аккаунта (через @SpamBot с сервера; телефон не открывать). Не подашь сам — через 72 ч система подаст сама.";
 // Апелляция подана: внутри плашки «❄️ ЗАМОРОЖЕН» — ▶ и дата подачи (по местному времени).
-// ✋ — бот увёл в форму/капчу, нужны руки; ⚠ — бот не ответил.
+// ✋ — апелляция застряла на вопросе бота (имя, форма, капча); ⚠ — бот не ответил.
 function apBadge(a){if(!a||!a.appeal_at)return "";
   const d=new Date(String(a.appeal_at).replace(" ","T")+"Z");
   const dd=isNaN(d)?String(a.appeal_at).slice(5,10):d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"});
   const ic={needs_human:"✋",failed:"⚠",already_ok:"✓"}[a.appeal_status]||"▶";
-  const t={sent:"Апелляция подана, ждём решения",needs_human:"Апелляция: бот увёл в форму/капчу — нужны руки",failed:"Апелляция: бот не ответил",already_ok:"@SpamBot: ограничений нет"}[a.appeal_status]||"Апелляция подана";
+  const t={sent:"Апелляция подана, ждём решения",needs_human:"Апелляция не дошла до конца: бот задал вопрос (имя/форма/капча) — нужен ответ",failed:"Апелляция: бот не ответил",already_ok:"@SpamBot: ограничений нет"}[a.appeal_status]||"Апелляция подана";
   return ` <span title="${t} · ${isNaN(d)?esc(a.appeal_at):d.toLocaleString("ru-RU")}" style="margin-left:4px;padding:0 6px;border-radius:9px;background:#1e40af;color:#fff;font-weight:700">${ic} ${dd}</span>`;}
 function sbBadge(a){if(!a)return "";let h=a.spam_status==="limited"?` <span class="badge b-stop" title="${SB_TIP}">🚫 СПАМБЛОК</span>`:"";
   if(a.frozen_at)h+=` <span class="badge" style="background:#dbeafe;color:#1e40af;border:1px solid #93c5fd" title="${FROZEN_TIP} Замечено: ${esc(String(a.frozen_at).slice(0,16))} UTC">❄️ ЗАМОРОЖЕН${apBadge(a)}</span>`;
@@ -6654,7 +6654,7 @@ async function openAgent(id){
       <div class="hint" style="margin-top:6px;line-height:1.5"><b>Нельзя:</b> писать первым незнакомым, звать в группы и каналы — в холодную рассылку номер не идёт.<br>
         <b>Можно:</b> отвечать тем, кто написал сам, писать в чатах, комментировать в каналах, читать и изучать группы.</div>
     </div>`:"";
-  const APST={sent:"📨 подана, ждём решения",needs_human:"✋ бот увёл в форму/капчу — нужны руки",already_ok:"✅ бот сказал: ограничений нет",failed:"⚠️ бот не ответил"};
+  const APST={sent:"📨 подана, ждём решения",needs_human:"✋ не дошла до конца: бот задал вопрос (имя/форма/капча) — нужен ответ",already_ok:"✅ бот сказал: ограничений нет",failed:"⚠️ бот не ответил"};
   const frBlock=a.frozen_at?`
     <div class="card" style="margin-bottom:12px;border-left:3px solid #3b82f6;padding:12px">
       <b>❄️ Заморожен Telegram</b> <span class="hint">(подтверждено ${rel(a.frozen_at)})</span>

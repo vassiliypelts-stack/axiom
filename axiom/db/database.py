@@ -443,6 +443,10 @@ _EXTRA_ACCOUNT_COLS = {
     "appeal_at": "TEXT",
     "appeal_status": "TEXT",
     "appeal_log": "TEXT",
+    # captcha: анкета пройдена, бот ждёт галочку «я человек» — ссылка для оператора и когда
+    # пульт последний раз смотрел, ответил ли бот после неё (appeal.poll_captcha)
+    "appeal_link": "TEXT",
+    "appeal_check_at": "TEXT",
     # Свой адрес номера на домене владельца с catch-all пересылкой (appeal_email_domain):
     # выдаётся при заливке (appeal.ensure_emails), идёт в анкету @SpamBot, годится и как
     # почта восстановления облачного пароля. Все письма приходят в один ящик владельца.

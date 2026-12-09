@@ -4059,9 +4059,21 @@ def _appeal_scheduler() -> None:
             r = appeal.tick()
             if r:
                 print(f"[appeal] авто: {r}")
+            r = appeal.poll_captcha()   # оператор прошёл «я человек» — забрать ответ бота
+            if r:
+                print(f"[appeal] после проверки: {r}")
         except Exception as e:  # noqa: BLE001 — фоновый тик не должен ронять пульт
             print(f"[appeal] {e}")
         time.sleep(60)   # темп задаёт сам tick (зазор между номерами), тут — только частота проверки
+
+
+@app.post("/api/account/{acc_id}/appeal/check")
+async def account_appeal_check(acc_id: int) -> JSONResponse:
+    """Оператор прошёл проверку «я человек» по ссылке — прочитать, что ответил @SpamBot."""
+    import asyncio
+    from channels import appeal
+    r = await asyncio.to_thread(appeal.check_after_captcha, acc_id)
+    return JSONResponse(r, status_code=200 if r.get("ok") else 400)
 
 
 @app.get("/api/account/{acc_id}/appeal")
@@ -10354,7 +10366,7 @@ def activity_report(days: int = 7) -> JSONResponse:
         accs = conn.execute(
             "SELECT id, label, tg_name, phone, username, status, spam_status, "
             "COALESCE(acc_role,'') acc_role, COALESCE(protected,0) protected, warm_stage, "
-            "session_state, session_alive, proxy_alive, country, frozen_at, appeal_at, appeal_status, "
+            "session_state, session_alive, proxy_alive, country, frozen_at, appeal_at, appeal_status, appeal_link, "
             "CASE WHEN COALESCE(tg_2fa,'')<>'' THEN 1 ELSE 0 END has_2fa, "
             "CAST(julianday('now') - julianday(COALESCE(bought_at, created_at)) AS INTEGER) days_alive "
             "FROM accounts ORDER BY id").fetchall()

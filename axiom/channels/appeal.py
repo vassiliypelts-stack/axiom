@@ -34,7 +34,8 @@ MAX_STEPS = 12
 # Кнопки, которые ведут к апелляции. Сначала «это ошибка/апелляция», потом «да».
 _GO_LONG = ("mistake", "ошибк", "appeal", "апелляц", "submit", "подать", "complaint",
             "error", "equivoc", "erro", "xato", "unfair", "not spam", "не спам", "дальше",
-            "continue", "next", "продолж")
+            "continue", "next", "продолж", "confirm", "подтверд", "confirmar", "agree",
+            "соглас", "acept")
 _GO_SHORT = ("yes", "да", "sí", "si", "sim", "ha", "ok", "ок", "конечно")
 _NO = ("no", "нет", "не надо", "cancel", "отмен", "não", "yo'q", "never mind", "back", "назад",
        "thanks", "спасибо", "cool", "great")
@@ -318,6 +319,26 @@ def is_free(text: str) -> bool:
     return any(m in low for m in _FREE)
 
 
+_CAPTCHA = ("verify you are a human", "captcha", "подтвердите, что вы человек", "не робот",
+            "eres humano", "você é humano")
+
+
+def captcha_link(m) -> str | None:
+    """Бот просит пройти проверку «я человек» (telegram.org/captcha, Cloudflare). Её проходит
+    только живой оператор в своём браузере — ссылку отдаём в пульт."""
+    body = (getattr(m, "message", None) or "")
+    urls = [getattr(e, "url", None) for e in (getattr(m, "entities", None) or [])]
+    urls += [getattr(b, "url", None) for row in (getattr(m, "buttons", None) or []) for b in row]
+    urls += _URL.findall(body)
+    urls = [u for u in urls if u]
+    for u in urls:
+        if "captcha" in u.lower():
+            return u
+    if any(k in body.lower() for k in _CAPTCHA):
+        return urls[0] if urls else ""
+    return None
+
+
 def find_link(text: str, buttons: list) -> str | None:
     for b in buttons:
         url = getattr(b, "url", None)
@@ -537,14 +558,19 @@ async def run_appeal(client, text_fn, answers: dict | None = None, open_fn=None)
             # Бот замолчал после нашего ответа — подтверждения нет, «подана» не пишем.
             return result("needs_human" if sent_text else "failed")
         body = m.message or ""
-        buttons = [b for row in (m.buttons or []) for b in row]
+        buttons = [b for row in (getattr(m, "buttons", None) or []) for b in row]
         labels = [b.text for b in buttons]
         tr.append(f"‹ {body}" + (f"\n  [{' | '.join(labels)}]" if labels else ""))
 
+        cap = captcha_link(m)
+        if cap is not None:
+            if cap:
+                tr.append(f"  ссылка: {cap}")
+            return result("captcha", cap or None, question=body[:300])
         if sent_text:
             # После текста бот или подтверждает приём, или задаёт вопросы анкеты.
             key = field_asked(body)
-            if is_done(body) and not key:
+            if is_done(body) and not key and not buttons:
                 return result("sent")
             if key == "year" and not answers.get("year"):
                 try:
@@ -611,15 +637,20 @@ def frozen_since(conn, acc_id: int) -> str | None:
 
 def _save(acc: dict, res: dict, how: str) -> None:
     with database.get_conn() as conn:
-        conn.execute("UPDATE accounts SET appeal_at=datetime('now'), appeal_status=?, appeal_log=? "
-                     "WHERE id=?", (res["status"], (res["transcript"] or "")[:8000], acc["id"]))
+        conn.execute("UPDATE accounts SET appeal_at=datetime('now'), appeal_status=?, appeal_log=?, "
+                     "appeal_link=? WHERE id=?", (res["status"], (res["transcript"] or "")[:8000],
+                                                  res.get("link"), acc["id"]))
         who = acc.get("label") or acc.get("phone") or f"#{acc['id']}"
         title, level = {
             "sent": (f"📨 Апелляция подана ({how}): «{who}»", "info"),
             "already_ok": (f"✅ @SpamBot: ограничений нет — «{who}»", "good"),
             "needs_human": (f"✋ Апелляция требует рук: «{who}»", "warn"),
+            "captcha": (f"🧩 Апелляция ждёт галочку «я человек»: «{who}»", "warn"),
         }.get(res["status"], (f"⚠️ Апелляция не прошла: «{who}»", "warn"))
-        if res.get("link"):
+        if res["status"] == "captcha":
+            text = (f"Анкета пройдена, осталась проверка «я человек»: {res.get('link') or 'ссылка в переписке'} — "
+                    "открой карточку номера → «🧩 Пройти проверку», поставь галочку, дальше пульт сам.")
+        elif res.get("link"):
             text = f"Бот отправил на форму: {res['link']}"
         elif res.get("question"):
             text = f"Бот спрашивает: «{res['question']}» — ответ не задан, апелляция не дошла до конца."
@@ -775,6 +806,50 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
     return {"ok": True, "lang": lang, **res}
 
 
+async def read_result(client) -> dict:
+    """После галочки оператора: последнее сообщение бота. Ничего не пишем и не жмём."""
+    for m in await client.get_messages(BOT, limit=3):
+        if m.out:
+            continue
+        body = m.message or ""
+        if captcha_link(m) is not None:
+            return {"status": "captcha", "body": body}
+        if m.buttons:
+            return {"status": "needs_human", "body": body}
+        if is_done(body) or is_free(body):
+            return {"status": "sent" if is_done(body) else "already_ok", "body": body}
+        return {"status": "needs_human", "body": body}
+    return {"status": "captcha", "body": ""}
+
+
+def check_after_captcha(acc_id: int) -> dict:
+    """Проверить, принял ли бот апелляцию после того, как оператор прошёл проверку."""
+    with database.get_conn() as conn:
+        row = conn.execute("SELECT * FROM accounts WHERE id=?", (acc_id,)).fetchone()
+    if not row:
+        return {"ok": False, "error": "аккаунт не найден"}
+    acc = dict(row)
+    try:
+        r = _run_with_client(acc, read_result)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"не удалось прочитать @SpamBot: {e}"}
+    with database.get_conn() as conn:
+        conn.execute("UPDATE accounts SET appeal_check_at=datetime('now') WHERE id=?", (acc_id,))
+        if r["status"] != "captcha":
+            log = ((acc.get("appeal_log") or "") + f"\n‹ {r['body']}")[:8000]
+            conn.execute("UPDATE accounts SET appeal_status=?, appeal_log=?, appeal_at=datetime('now') "
+                         "WHERE id=?", (r["status"], log, acc_id))
+            who = acc.get("label") or acc.get("phone") or f"#{acc_id}"
+            if r["status"] == "sent":
+                database.add_event(conn, "ban", f"📨 Апелляция подана: «{who}»", r["body"][:400],
+                                   level="info", account_id=acc_id)
+            else:
+                database.add_event(conn, "ban", f"✋ После проверки бот ответил: «{who}»",
+                                   r["body"][:400], level="warn", account_id=acc_id)
+    _log(f"#{acc_id} после проверки: {r['status']}")
+    return {"ok": True, **r}
+
+
 def _run_with_client(acc: dict, make_coro):
     """Через клиента слушателя (второго подключения не создаём); если номер не в
     слушателе — арендованный build_client (session_lease забирает номер у слушателя)."""
@@ -876,4 +951,18 @@ def tick() -> str | None:
         database.set_setting(conn, gap_key, str(random.randint(4, 10) if rush else random.randint(50, 150)))
     acc = cands[0]
     res = appeal_account(acc["id"], how="авто")
+    return f"#{acc['id']}: {res.get('status') or res.get('error')}"
+
+
+def poll_captcha() -> str | None:
+    """Номера в статусе captcha: раз в 10 мин на номер смотрим, ответил ли бот после галочки
+    (оператор мог пройти проверку по ссылке из события, не нажимая «проверить» в пульте)."""
+    with database.get_conn() as conn:
+        r = conn.execute("SELECT id FROM accounts WHERE appeal_status='captcha' AND "
+                         "COALESCE(appeal_check_at,'') < datetime('now','-10 minute') "
+                         "ORDER BY appeal_check_at LIMIT 1").fetchone()
+    if not r:
+        return None
+    acc = {"id": r["id"]}
+    res = check_after_captcha(acc["id"])
     return f"#{acc['id']}: {res.get('status') or res.get('error')}"

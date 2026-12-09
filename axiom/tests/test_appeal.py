@@ -205,3 +205,27 @@ class AppealTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CaptchaTest(unittest.TestCase):
+    # Живой диалог 09.12.2026: после анкеты — согласие [Confirm], затем «verify you are a human».
+    TAIL = [
+        ("By submitting this appeal, you hereby acknowledge and agree that all the information you "
+         "provided is accurate and truthful. In the event of providing false information or other "
+         "abuses of the appeals system, Telegram may suspend the review of appeals submitted by you.",
+         ["Confirm"]),
+        ("Please verify you are a human.", []),
+    ]
+
+    def test_confirm_then_captcha_stops_for_operator(self):
+        bot = FakeBot(REAL + self.TAIL)
+        r = run(bot, {"name": "Ivan Petrov"})
+        self.assertEqual(r["status"], "captcha")
+        self.assertEqual(bot.clicked, ["This is a mistake", "Yes", "Confirm"])
+
+    def test_captcha_link_from_text_url_entity(self):
+        ent = type("MessageEntityTextUrl", (), {"url": "https://telegram.org/captcha?scope=sbot_frozen&actor=x"})()
+        m = Msg(1, "Please verify you are a human.")
+        m.entities = [ent]
+        self.assertIn("telegram.org/captcha", ap.captcha_link(m))
+        self.assertIsNone(ap.captcha_link(Msg(2, "Please enter your full legal name.")))

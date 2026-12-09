@@ -1045,9 +1045,9 @@ function apBadge(a){if(!a||!(a.appeal_at||a.appeal_status==="running"))return ""
   if(a.appeal_status==="running")return ` <span title="Апелляция идёт прямо сейчас: диалог с @SpamBot" style="margin-left:4px;padding:0 6px;border-radius:9px;background:#16a34a;color:#fff;font-weight:700;${blink}">▶ идёт</span>`;
   const d=new Date(String(a.appeal_at).replace(" ","T")+"Z");
   const dd=isNaN(d)?String(a.appeal_at).slice(5,10):d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"});
-  const ic={needs_human:"✋",failed:"⚠",already_ok:"✓"}[a.appeal_status]||"▶";
-  const t={sent:"Апелляция подана, ждём решения Telegram",needs_human:"Апелляция не дошла до конца: бот задал вопрос (имя/форма/капча) — нужен ответ",failed:"Апелляция: не связались с ботом, повтор через сутки",already_ok:"@SpamBot: ограничений нет"}[a.appeal_status]||"Апелляция подана";
-  const bg=a.appeal_status==="sent"?"#16a34a":a.appeal_status==="needs_human"?"#d97706":"#1e40af";
+  const ic={needs_human:"✋",failed:"⚠",already_ok:"✓",captcha:"🧩"}[a.appeal_status]||"▶";
+  const t={sent:"Апелляция подана, ждём решения Telegram",needs_human:"Апелляция не дошла до конца: бот задал вопрос (имя/форма/капча) — нужен ответ",failed:"Апелляция: не связались с ботом, повтор через сутки",already_ok:"@SpamBot: ограничений нет",captcha:"Анкета пройдена — осталась галочка «я человек»: карточка → «🧩 Пройти проверку»"}[a.appeal_status]||"Апелляция подана";
+  const bg=a.appeal_status==="sent"?"#16a34a":(a.appeal_status==="needs_human"||a.appeal_status==="captcha")?"#d97706":"#1e40af";
   return ` <span title="${t} · ${isNaN(d)?esc(a.appeal_at):d.toLocaleString("ru-RU")}" style="margin-left:4px;padding:0 6px;border-radius:9px;background:${bg};color:#fff;font-weight:700;${a.appeal_status==="sent"?blink:""}">${ic} ${dd}</span>`;}
 function sbBadge(a){if(!a)return "";let h=a.spam_status==="limited"?` <span class="badge b-stop" title="${SB_TIP}">🚫 СПАМБЛОК</span>`:"";
   if(a.frozen_at)h+=` <span class="badge" style="background:#dbeafe;color:#1e40af;border:1px solid #93c5fd" title="${FROZEN_TIP} Замечено: ${esc(String(a.frozen_at).slice(0,16))} UTC">❄️ ЗАМОРОЖЕН${apBadge(a)}</span>`;
@@ -6659,13 +6659,17 @@ async function openAgent(id){
       <div class="hint" style="margin-top:6px;line-height:1.5"><b>Нельзя:</b> писать первым незнакомым, звать в группы и каналы — в холодную рассылку номер не идёт.<br>
         <b>Можно:</b> отвечать тем, кто написал сам, писать в чатах, комментировать в каналах, читать и изучать группы.</div>
     </div>`:"";
-  const APST={sent:"📨 подана, ждём решения",needs_human:"✋ не дошла до конца: бот задал вопрос (имя/форма/капча) — нужен ответ",already_ok:"✅ бот сказал: ограничений нет",failed:"⚠️ бот не ответил"};
+  const APST={sent:"📨 подана, ждём решения",needs_human:"✋ не дошла до конца: бот задал вопрос (имя/форма/капча) — нужен ответ",already_ok:"✅ бот сказал: ограничений нет",failed:"⚠️ бот не ответил",captcha:"🧩 анкета пройдена — осталась галочка «я человек»"};
+  const capLink=a.appeal_status==="captcha"?(a.appeal_link||(String(a.appeal_log||"").match(/https?:\/\/telegram\.org\/captcha\S*/)||[])[0]||""):"";
   const frBlock=a.frozen_at?`
     <div class="card" style="margin-bottom:12px;border-left:3px solid #3b82f6;padding:12px">
       <b>❄️ Заморожен Telegram</b> <span class="hint">(подтверждено ${rel(a.frozen_at)})</span>
       <div class="hint" style="margin:6px 0 8px;line-height:1.5">Апелляция уходит в @SpamBot <b>с сервера</b>, той же сессией — телефон и Desktop не открывать.
         Текст — на языке переписки номера, можно поправить. Не подашь сам — через 72 ч после заморозки система подаст сама (не больше 5 в сутки на парк).</div>
       ${a.appeal_at?`<div class="hint" style="margin-bottom:6px"><b>Прошлая апелляция:</b> ${fmt(a.appeal_at)} · ${esc(APST[a.appeal_status]||a.appeal_status||"")}</div>`:""}
+      ${a.appeal_status==="captcha"?`<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#92400e;line-height:1.5">
+        <b>🧩 Осталась проверка «я человек».</b> Открой ссылку, поставь галочку — и всё (Telegram в браузере для этого не нужен). Пульт сам заберёт ответ бота в течение 10 мин, или нажми «Проверить».
+        <div class="ttoolbar" style="margin:6px 0 0">${capLink?`<a class="btn primary" href="${esc(capLink)}" target="_blank" rel="noopener">🧩 Пройти проверку</a>`:`<span class="hint">ссылки нет в переписке — открой @SpamBot</span>`}<button id="ag-appeal-check">🔄 Проверить ответ бота</button></div></div>`:""}
       <textarea id="ag-appeal-text" rows="4" style="width:100%" placeholder="нажми «Подготовить текст»"></textarea>
       <div class="ttoolbar" style="margin:6px 0 0"><button id="ag-appeal-draft">✍️ Подготовить текст</button><button class="primary" id="ag-appeal-send">📨 Подать апелляцию</button></div>
       <pre id="ag-appeal-log" style="${a.appeal_log?"":"display:none;"}white-space:pre-wrap;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:8px;max-height:240px;overflow:auto;font-size:12px">${esc(a.appeal_log||"")}</pre>
@@ -6778,6 +6782,10 @@ async function openAgent(id){
   const apd=$("#ag-appeal-draft");if(apd)apd.onclick=async()=>{apd.disabled=true;apd.textContent="пишу…";
     const r=await api(`/api/account/${id}/appeal`);apd.disabled=false;apd.textContent="✍️ Подготовить текст";
     if(r.text)$("#ag-appeal-text").value=r.text; else alert(r.error||"не вышло");};
+  const apc=$("#ag-appeal-check");if(apc)apc.onclick=async()=>{apc.disabled=true;apc.textContent="читаю @SpamBot…";
+    const r=await api(`/api/account/${id}/appeal/check`,{method:"POST"});apc.disabled=false;apc.textContent="🔄 Проверить ответ бота";
+    alert(r.error?("⚠️ "+r.error):r.status==="captcha"?"Бот ещё ждёт галочку «я человек».":((APST[r.status]||r.status)+(r.body?"\n\n"+r.body:"")));
+    if(!r.error&&r.status!=="captcha")openAgent(id);};
   const aps=$("#ag-appeal-send");if(aps)aps.onclick=async()=>{
     if(!confirm("Подать апелляцию в @SpamBot с этого номера? Повторно — не раньше чем через 7 дней."))return;
     aps.disabled=true;aps.textContent="веду диалог с ботом… (до 4 мин)";

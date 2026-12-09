@@ -3359,13 +3359,15 @@ async function showInspectModal(id,label){
       <div class="hint" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pre+(d.last_text||''))||'—'}</div>
       <div class="insp-msgs" style="display:none;margin-top:8px"></div></div>`;
   };
-  const chats=dlgs.filter(d=>d.kind!=='user');   // группы/каналы — «в каких чатах состоит»
-  const people=dlgs.filter(d=>d.kind==='user');  // личные диалоги
+  // Свежие сверху: коды входа («Telegram»), ответы @SpamBot и клиентов не тонут под каналами.
+  const byDate=(a,b)=>String(b.last_date||'').localeCompare(String(a.last_date||''));
+  const chats=dlgs.filter(d=>d.kind!=='user').sort(byDate);   // группы/каналы — «в каких чатах состоит»
+  const people=dlgs.filter(d=>d.kind==='user').sort(byDate);  // личные диалоги
   const sec=(t,arr)=>arr.length?`<div style="font-weight:600;margin:10px 0 6px">${t} (${arr.length})</div>`+arr.map(renderDlg).join(''):'';
   const chatsBlock=chats.length
     ? `<div style="font-weight:600;margin:6px 0">📡 Чаты, где состоит (${chats.length})</div>`+chats.map(renderDlg).join('')
     : '<div class="hint" style="margin:6px 0">📡 Аккаунт пока не состоит ни в одном чате/группе</div>';
-  body.innerHTML=prof+chatsBlock+sec('💬 Личные диалоги (кликни — покажу переписку)',people);
+  body.innerHTML=prof+sec('💬 Личные диалоги (кликни — покажу переписку)',people)+chatsBlock;
   body.querySelectorAll('.insp-dlg').forEach(el=>el.addEventListener('click',async(e)=>{
     e.stopPropagation();
     const mbox=el.querySelector('.insp-msgs');

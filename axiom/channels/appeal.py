@@ -395,8 +395,12 @@ def account_facts(conn, acc: dict) -> str:
                         (aid,)).fetchone()["n"]
     voice = conn.execute("SELECT COUNT(*) n FROM messages WHERE account_id=? AND "
                          "COALESCE(media_mime,'') LIKE 'audio%'", (aid,)).fetchone()["n"]
-    parts = [f"состоит примерно в {n_chats} групповых чатах" + (f" (темы: {', '.join(topics)})" if topics else
-                                                                   " (в основном бизнес, работа, маркетинг)")]
+    many = "в паре десятков" if n_chats < 30 else "в нескольких десятках" if n_chats < 80 else "во многих"
+    # рекламные/«заработковые» темы в анкету не тащим — только нейтральные
+    bad = ("арбитраж", "крипт", "пиар", "спам", "реклам", "заработ", "ставк", "казино")
+    topics = [t for t in topics if not any(b in (t or "").lower() for b in bad)][:3]
+    parts = [f"состоит {many} групповых чатах" + (f" (темы: {', '.join(topics)})" if topics else
+                                                     " (в основном бизнес и работа)")]
     if warm:
         parts.append("регулярно листает ленту каналов, читает посты, ставит реакции")
     if n_out or n_in:
@@ -423,7 +427,7 @@ def open_answer(question: str, facts: str, lang: str) -> str | None:
                 f"Пиши на {_LANG_NAME.get(lang, 'английском')} языке, 1–3 коротких предложения, "
                 "разговорно, как с телефона, без списков и кавычек. Опирайся ТОЛЬКО на факты об "
                 "аккаунте ниже. Не выдумывай людей, имён, компаний, событий, дат и цифр; не называй "
-                "конкретные чаты. Не извиняйся и не оправдывайся. Если вопрос нельзя честно "
+                "конкретные чаты и точные количества. Не извиняйся и не оправдывайся. Если вопрос нельзя честно "
                 "ответить по фактам — верни ровно слово SKIP."),
             messages=[{"role": "user", "content": f"Факты об аккаунте: {facts}\n\nВопрос: {question}"}],
             max_tokens=200, timeout=20.0,

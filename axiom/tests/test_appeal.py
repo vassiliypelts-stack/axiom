@@ -142,6 +142,12 @@ class AppealTest(unittest.TestCase):
         for lang in ("ru", "en", "es"):
             self.assertEqual(len(ap._FALLBACK[lang]), 10)
 
+    def test_account_name_follows_language(self):
+        self.assertEqual(ap.account_name({"tg_name": "Василий", "label": "x1"}, "ru"),
+                         "Василий")
+        self.assertEqual(ap.account_name({"label": "Василий5493"}, "es"), "Vasiliy")
+        self.assertEqual(ap.account_name({"tg_name": "Kenji Beard"}, "ru"), "Kenji Beard")
+
 
 if __name__ == "__main__":
     unittest.main()

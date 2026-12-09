@@ -467,18 +467,50 @@ def draft(acc_id: int) -> dict:
             "appeal_log": acc.get("appeal_log")}
 
 
-def answers_for(conn, acc: dict) -> dict:
+_TRANSLIT = dict(zip(
+    "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+    ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r",
+     "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"]))
+
+
+def translit(text: str) -> str:
+    """Кириллица → латиница («Василий» → «Vasiliy»), остальное как есть."""
+    out = []
+    for ch in text:
+        lat = _TRANSLIT.get(ch.lower())
+        if lat is None:
+            out.append(ch)
+        else:
+            out.append(lat.capitalize() if ch.isupper() and lat else lat)
+    return "".join(out)
+
+
+def account_name(acc: dict, lang: str) -> str:
+    """Имя как в профиле аккаунта (без цифр ярлыка). Апелляция не на русском —
+    кириллицу переводим в латиницу: испанский текст с подписью «Василий» выглядит чужим."""
+    raw = (acc.get("tg_name") or acc.get("label") or "").strip()
+    nm = " ".join(re.sub(r"\d+", " ", raw).split())
+    if nm and lang != "ru" and re.search(r"[а-яё]", nm.lower()):
+        nm = translit(nm)
+    return nm
+
+
+# Решение владельца 09.12.2026: на «full legal name» отвечаем именем из профиля аккаунта.
+APPEAL_NAME_DEFAULT = "@account"
+
+
+def answers_for(conn, acc: dict, lang: str = "ru") -> dict:
     """Ответы на анкету @SpamBot после текста. Имя — настройка appeal_legal_name:
-    пусто = не отвечаем (стоп «нужны руки»); «@account» = имя из профиля аккаунта;
-    иначе — этот текст как есть. Почта — appeal_email (пусто = не отвечаем)."""
+    «@account» (по умолчанию) = имя из профиля аккаунта с учётом языка; «-» = не
+    отвечаем (стоп «нужны руки»); иначе — этот текст как есть.
+    Почта — appeal_email (пусто = не отвечаем)."""
     out = {}
-    mode = (database.get_setting(conn, "appeal_legal_name", "") or "").strip()
+    mode = (database.get_setting(conn, "appeal_legal_name", APPEAL_NAME_DEFAULT) or "").strip()
     if mode == "@account":
-        raw = (acc.get("tg_name") or acc.get("label") or "").strip()
-        nm = re.sub(r"\d+", "", raw).strip()
+        nm = account_name(acc, lang)
         if nm:
             out["name"] = nm
-    elif mode:
+    elif mode and mode != "-":
         out["name"] = mode
     email = (database.get_setting(conn, "appeal_email", "") or "").strip()
     if email:
@@ -508,7 +540,7 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
                                               f"Повторно — не раньше чем через {REPEAT_DAYS} дн.",
                         "transcript": acc.get("appeal_log")}
         lang = account_lang(conn, acc)
-        answers = answers_for(conn, acc)
+        answers = answers_for(conn, acc, lang)
 
     def text_fn() -> str:
         return (text or "").strip() or appeal_text(lang, acc)
@@ -569,7 +601,8 @@ def due_accounts(conn) -> list[dict]:
         " OR (appeal_status='failed' AND appeal_at < datetime('now','-1 day'))"
         # застрявшие на вопросе бота — снова, только когда задан ответ (имя)
         + (" OR (appeal_status='needs_human' AND appeal_at < datetime('now','-2 hour'))"
-           if (database.get_setting(conn, "appeal_legal_name", "") or "").strip() else "")
+           if (database.get_setting(conn, "appeal_legal_name", APPEAL_NAME_DEFAULT) or "-").strip()
+           not in ("", "-") else "")
         + ")").fetchall()
     out = []
     for r in rows:

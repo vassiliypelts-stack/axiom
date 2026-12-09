@@ -4053,7 +4053,7 @@ def _appeal_scheduler() -> None:
                 print(f"[appeal] авто: {r}")
         except Exception as e:  # noqa: BLE001 — фоновый тик не должен ронять пульт
             print(f"[appeal] {e}")
-        time.sleep(1800)
+        time.sleep(60)   # темп задаёт сам tick (зазор между номерами), тут — только частота проверки
 
 
 @app.get("/api/account/{acc_id}/appeal")

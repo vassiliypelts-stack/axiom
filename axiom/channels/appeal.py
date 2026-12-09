@@ -590,8 +590,9 @@ def _local_hour(country: str | None) -> int:
     return (datetime.utcnow().hour + _TZ.get((country or "").lower(), 3)) % 24
 
 
-def due_accounts(conn) -> list[dict]:
-    """Замороженные дольше AUTO_AFTER_HOURS, без апелляции за REPEAT_DAYS, живые, не родные."""
+def due_accounts(conn, rush: bool = False) -> list[dict]:
+    """Замороженные дольше AUTO_AFTER_HOURS (в «рывке» — все), без апелляции за
+    REPEAT_DAYS, живые, не родные."""
     rows = conn.execute(
         "SELECT * FROM accounts WHERE frozen_at IS NOT NULL AND status<>'archived' "
         "AND COALESCE(protected,0)=0 AND COALESCE(session_alive,1)<>0 "
@@ -607,7 +608,7 @@ def due_accounts(conn) -> list[dict]:
     out = []
     for r in rows:
         since = frozen_since(conn, r["id"]) or r["frozen_at"]
-        if since and since[:19] <= (datetime.utcnow() - timedelta(hours=AUTO_AFTER_HOURS)
+        if rush or since and since[:19] <= (datetime.utcnow() - timedelta(hours=AUTO_AFTER_HOURS)
                                     ).strftime("%Y-%m-%d %H:%M:%S"):
             out.append(dict(r))
     out.sort(key=lambda a: frozen_since(conn, a["id"]) or "")
@@ -615,23 +616,36 @@ def due_accounts(conn) -> list[dict]:
 
 
 def tick() -> str | None:
-    """Один проход автоподачи (раз в ~30 мин): максимум ОДНА апелляция."""
+    """Один проход автоподачи (раз в минуту): максимум ОДНА апелляция.
+
+    Обычный режим: заморожен 72+ ч, днём по времени номера, 50–150 мин между номерами,
+    не больше DAILY_CAP в сутки. «Рывок» (настройка appeal_rush=1, решение владельца
+    09.12.2026 «по всем замороженным»): все замороженные сразу, без 72 ч, без суточного
+    лимита и окна дня, но всё равно по одному с паузой 4–10 мин. Кончились — рывок гаснет."""
     with database.get_conn() as conn:
         if (database.get_setting(conn, "appeal_auto", "1") or "1") == "0":
             return None
-        n24 = conn.execute("SELECT COUNT(*) n FROM accounts WHERE appeal_at >= "
-                           "datetime('now','-1 day')").fetchone()["n"]
-        if n24 >= DAILY_CAP:
-            return None
+        rush = (database.get_setting(conn, "appeal_rush", "0") or "0") == "1"
+        if not rush:
+            n24 = conn.execute("SELECT COUNT(*) n FROM accounts WHERE appeal_at >= "
+                               "datetime('now','-1 day')").fetchone()["n"]
+            if n24 >= DAILY_CAP:
+                return None
+        gap_key = "appeal_rush_gap_min" if rush else "appeal_next_gap_min"
         last = conn.execute("SELECT MAX(appeal_at) t FROM accounts").fetchone()["t"]
-        gap = int(database.get_setting(conn, "appeal_next_gap_min", "60") or 60)
+        gap = int(database.get_setting(conn, gap_key, "5" if rush else "60") or 5)
         if last and last[:19] > (datetime.utcnow() - timedelta(minutes=gap)).strftime("%Y-%m-%d %H:%M:%S"):
             return None
-        cands = [a for a in due_accounts(conn) if 10 <= _local_hour(a.get("country")) < 21]
+        cands = [a for a in due_accounts(conn, rush)
+                 if rush or 10 <= _local_hour(a.get("country")) < 21]
         if not cands:
+            if rush:
+                database.set_setting(conn, "appeal_rush", "0")
+                database.add_event(conn, "ban", "📨 Апелляции по всем замороженным пройдены",
+                                   "Рывок закончен, дальше — обычная автоподача.", level="info")
             return None
         # следующий зазор между номерами — случайный, чтобы не было ровного шага
-        database.set_setting(conn, "appeal_next_gap_min", str(random.randint(50, 150)))
+        database.set_setting(conn, gap_key, str(random.randint(4, 10) if rush else random.randint(50, 150)))
     acc = cands[0]
     res = appeal_account(acc["id"], how="авто")
     return f"#{acc['id']}: {res.get('status') or res.get('error')}"

@@ -194,11 +194,23 @@ def generate_reply(
             + "Одна мысль на реплику. Без абзацев, списков и рекламных вступлений. "
               "Правила сценария кампании важнее общего совета быстрее предлагать встречу."
         )
+    # Размышления идут в счёт max_tokens. 07.12.2026 на Sonnet 5.5 (кампания 9422) при
+    # лимите 1000 рассуждение съело почти всё, JSON ответа оборвался на 805-м знаке
+    # (ValidationError «EOF while parsing»), и клиентка, спросившая «Вы про инвестиции?»,
+    # осталась без ответа. С thinking даём запас; обрыв схемы повторяем один раз.
+    max_tok = 4000 if "thinking" in kwargs else 1000
+    from pydantic import ValidationError
     for attempt in range(2):
-        reply = llm.structured(
-            model, system=llm.cached(system, personal), messages=history,
-            output_format=Reply, max_tokens=1000, **kwargs,
-        )
+        try:
+            reply = llm.structured(
+                model, system=llm.cached(system, personal), messages=history,
+                output_format=Reply, max_tokens=max_tok, **kwargs,
+            )
+        except ValidationError:
+            if attempt == 1:
+                raise
+            max_tok *= 2
+            continue
         error = fix = None
         if short_personal:
             parts = deslop.personal_parts(reply.reply_parts)

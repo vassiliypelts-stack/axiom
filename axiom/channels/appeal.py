@@ -513,9 +513,22 @@ def answers_for(conn, acc: dict, lang: str = "ru") -> dict:
     elif mode and mode != "-":
         out["name"] = mode
     email = (database.get_setting(conn, "appeal_email", "") or "").strip()
+    domain = (database.get_setting(conn, "appeal_email_domain", "") or "").strip().lstrip("@")
     if email:
         out["email"] = email
+    elif domain:
+        out["email"] = account_email(acc, domain)
     return out
+
+
+def account_email(acc: dict, domain: str) -> str:
+    """Свой адрес каждому номеру на домене владельца с catch-all пересылкой: создавать
+    ящики не нужно, все письма Telegram приходят в один ящик. vasiliy.5493@домен —
+    имя из профиля латиницей + 4 последние цифры номера (у 30 «Василиев» адреса разные)."""
+    nm = translit(account_name(acc, "en")).lower()
+    nm = re.sub(r"[^a-z]+", ".", nm).strip(".") or "user"
+    tail = re.sub(r"\D", "", acc.get("phone") or "")[-4:] or str(acc.get("id") or "")
+    return f"{nm}.{tail}@{domain.strip().lstrip('@').lower()}"
 
 
 def appeal_account(acc_id: int, how: str = "вручную", force: bool = False,

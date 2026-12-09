@@ -148,6 +148,19 @@ class AppealTest(unittest.TestCase):
         self.assertEqual(ap.account_name({"label": "Василий5493"}, "es"), "Vasiliy")
         self.assertEqual(ap.account_name({"tg_name": "Kenji Beard"}, "ru"), "Kenji Beard")
 
+    def test_account_email_unique_per_number(self):
+        a = {"label": "\u0412\u0430\u0441\u0438\u043b\u0438\u04395493", "phone": "+19797585493"}
+        b = {"tg_name": "Kenji Beard", "phone": "+15842005649"}
+        self.assertEqual(ap.account_email(a, "example.ru"), "vasiliy.5493@example.ru")
+        self.assertEqual(ap.account_email(b, "@Example.ru"), "kenji.beard.5649@example.ru")
+
+    def test_real_dialog_through_email(self):
+        bot = FakeBot(REAL + [("Please enter your contact email.", []),
+                              ("Thank you! Your complaint has been submitted.", [])])
+        r = run(bot, {"name": "Vasiliy", "email": "vasiliy.5493@example.ru"})
+        self.assertEqual(r["status"], "sent")
+        self.assertEqual(bot.sent[-2:], ["Vasiliy", "vasiliy.5493@example.ru"])
+
 
 if __name__ == "__main__":
     unittest.main()

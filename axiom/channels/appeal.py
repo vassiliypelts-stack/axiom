@@ -541,6 +541,8 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
                         "transcript": acc.get("appeal_log")}
         lang = account_lang(conn, acc)
         answers = answers_for(conn, acc, lang)
+        # «идёт сейчас» — пульт мигает ▶ на плашке, пока бот отвечает
+        conn.execute("UPDATE accounts SET appeal_status='running' WHERE id=?", (acc_id,))
 
     def text_fn() -> str:
         return (text or "").strip() or appeal_text(lang, acc)
@@ -549,6 +551,9 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
         res = _run_with_client(acc, lambda c: run_appeal(c, text_fn, answers))
     except Exception as e:  # noqa: BLE001
         _log(f"#{acc_id}: {type(e).__name__}: {e}")
+        with database.get_conn() as conn:
+            conn.execute("UPDATE accounts SET appeal_at=datetime('now'), appeal_status='failed' "
+                         "WHERE id=?", (acc_id,))
         return {"ok": False, "error": f"не удалось связаться с @SpamBot: {e}"}
     _save(acc, res, how)
     _log(f"#{acc_id} [{lang}] {how}: {res['status']}")
@@ -613,6 +618,14 @@ def due_accounts(conn, rush: bool = False) -> list[dict]:
             out.append(dict(r))
     out.sort(key=lambda a: frozen_since(conn, a["id"]) or "")
     return out
+
+
+def reset_stale() -> None:
+    """При старте пульта: «идёт» без живого диалога (пульт перезапустили посреди) —
+    вернуть в очередь, иначе мигающий ▶ висел бы вечно, а номер выпал бы из автоподачи."""
+    with database.get_conn() as conn:
+        conn.execute("UPDATE accounts SET appeal_status=CASE WHEN appeal_at IS NULL THEN NULL "
+                     "ELSE 'failed' END WHERE appeal_status='running'")
 
 
 def tick() -> str | None:

@@ -4045,6 +4045,11 @@ def _appeal_scheduler() -> None:
     владелец не подал сам — подаём по одной, не чаще ~раза в час и не больше 5 в сутки."""
     import time
     time.sleep(300)   # дать слушателю подключить аккаунты
+    try:
+        from channels import appeal
+        appeal.reset_stale()
+    except Exception as e:  # noqa: BLE001
+        print(f"[appeal] {e}")
     while True:
         try:
             from channels import appeal

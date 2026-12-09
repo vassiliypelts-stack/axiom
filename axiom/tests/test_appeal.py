@@ -187,6 +187,21 @@ class AppealTest(unittest.TestCase):
         self.assertEqual(r["status"], "sent")
         self.assertIn("work", bot.sent[-1].lower())
 
+    def test_open_question_answered_from_facts(self):
+        bot = FakeBot(REAL + [("Please briefly describe your average daily use of Telegram.", []),
+                              ("Thank you! Your complaint has been submitted.", [])])
+
+        async def fast(*_a, **_k):
+            return None
+        with patch.object(ap, "_pause", fast), patch.object(ap.asyncio, "sleep", fast):
+            r = asyncio.run(ap.run_appeal(bot, lambda: "text", {"name": "V"},
+                                          lambda q: "I read work channels and chat with clients"))
+        self.assertEqual(r["status"], "sent")
+        self.assertEqual(bot.sent[-1], "I read work channels and chat with clients")
+
+    def test_document_request_stops_for_human(self):
+        self.assertIsNone(ap.open_answer("Please upload a photo of your ID document", "x", "en"))
+
 
 if __name__ == "__main__":
     unittest.main()

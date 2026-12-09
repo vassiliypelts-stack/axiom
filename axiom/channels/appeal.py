@@ -368,6 +368,74 @@ _DISCOVER = {
 def discover_text(lang: str) -> str:
     return _humanize(random.choice(_DISCOVER.get(lang) or _DISCOVER["en"]))
 
+
+# ---------- открытые вопросы анкеты ----------
+# Бот задаёт и открытые вопросы («опишите, как вы обычно пользуетесь Telegram» и т. п.,
+# живой диалог 09.12.2026). Отвечаем по НАСТОЯЩИМ данным номера из базы: в каких чатах
+# состоит, читает ли ленту, пишет ли людям. Ничего не выдумываем (людей, имён, событий).
+# Просьбы о документах, фото, коде, ссылке на форму — не ответ текстом: стоп, нужны руки.
+_HUMAN_ONLY = ("document", "passport", "id card", "photo", "selfie", "upload", "attach",
+               "screenshot", "code", "captcha", "документ", "паспорт", "фото", "скриншот",
+               "код ", "капч")
+MAX_OPEN_ANSWERS = 5
+
+
+def account_facts(conn, acc: dict) -> str:
+    """Короткая сводка о том, как номер реально используется — опора для ответов."""
+    aid = acc["id"]
+    n_chats = conn.execute("SELECT COUNT(*) n FROM chats WHERE joined_by=?", (aid,)).fetchone()["n"]
+    topics = [r["topic"] for r in conn.execute(
+        "SELECT topic, COUNT(*) c FROM chats WHERE joined_by=? AND COALESCE(topic,'')<>'' "
+        "GROUP BY topic ORDER BY c DESC LIMIT 4", (aid,))]
+    n_out = conn.execute("SELECT COUNT(*) n FROM messages WHERE account_id=? AND direction='out'",
+                         (aid,)).fetchone()["n"]
+    n_in = conn.execute("SELECT COUNT(*) n FROM messages WHERE account_id=? AND direction='in'",
+                        (aid,)).fetchone()["n"]
+    warm = conn.execute("SELECT COUNT(*) n FROM events WHERE account_id=? AND type='warm_run'",
+                        (aid,)).fetchone()["n"]
+    voice = conn.execute("SELECT COUNT(*) n FROM messages WHERE account_id=? AND "
+                         "COALESCE(media_mime,'') LIKE 'audio%'", (aid,)).fetchone()["n"]
+    parts = [f"состоит примерно в {n_chats} групповых чатах" + (f" (темы: {', '.join(topics)})" if topics else
+                                                                   " (в основном бизнес, работа, маркетинг)")]
+    if warm:
+        parts.append("регулярно листает ленту каналов, читает посты, ставит реакции")
+    if n_out or n_in:
+        parts.append(f"переписывается по работе в личке (отправлено ~{n_out}, получено ~{n_in} сообщений)")
+    if voice:
+        parts.append("иногда голосовые")
+    return "; ".join(parts)
+
+
+def open_answer(question: str, facts: str, lang: str) -> str | None:
+    """Ответ на открытый вопрос анкеты по фактам номера. None — отвечать нельзя/нечем."""
+    low = (question or "").lower()
+    if any(m in low for m in _HUMAN_ONLY):
+        return None
+    try:
+        import config
+        from agent import llm
+        if not llm.available(config.MODEL):
+            return None
+        out = llm.text(
+            config.MODEL,
+            system=(
+                "Ты владелец Telegram-аккаунта и отвечаешь на вопрос анкеты апелляции Telegram. "
+                f"Пиши на {_LANG_NAME.get(lang, 'английском')} языке, 1–3 коротких предложения, "
+                "разговорно, как с телефона, без списков и кавычек. Опирайся ТОЛЬКО на факты об "
+                "аккаунте ниже. Не выдумывай людей, имён, компаний, событий, дат и цифр; не называй "
+                "конкретные чаты. Не извиняйся и не оправдывайся. Если вопрос нельзя честно "
+                "ответить по фактам — верни ровно слово SKIP."),
+            messages=[{"role": "user", "content": f"Факты об аккаунте: {facts}\n\nВопрос: {question}"}],
+            max_tokens=200, timeout=20.0,
+        )
+        out = " ".join((out or "").split()).strip('"«» ')
+        if not out or out.upper().startswith("SKIP") or len(out) > 600:
+            return None
+        return _humanize(out)
+    except Exception as e:  # noqa: BLE001
+        _log(f"открытый ответ не вышел: {e}")
+        return None
+
 # Telegram выдаёт id по возрастанию — по нему год регистрации оценивается грубо.
 # Купленный номер регистрировал продавец, точной даты мы не знаем, поэтому отвечаем
 # «примерно» — так же, как спрашивает сам бот.
@@ -395,13 +463,14 @@ def field_asked(text: str) -> str | None:
     return None
 
 
-async def run_appeal(client, text_fn, answers: dict | None = None) -> dict:
+async def run_appeal(client, text_fn, answers: dict | None = None, open_fn=None) -> dict:
     """Пройти диалог с @SpamBot до конца. text_fn() -> str даёт текст апелляции (зовётся
     один раз, когда бот просит описать). answers — ответы на анкету бота после текста
     ({"name": ..., "email": ...}); нет ответа на вопрос — стоп needs_human с вопросом.
     «sent» — только когда бот явно подтвердил приём. Возвращает {status, transcript, link,
     text, question}."""
     answers = answers or {}
+    n_open = 0
     tr: list[str] = []
     seen: set = set()
     for m in await client.get_messages(BOT, limit=4):
@@ -454,6 +523,15 @@ async def run_appeal(client, text_fn, answers: dict | None = None) -> dict:
                 await buttons[idx].click()
                 tr.append(f"› [нажал: {labels[idx]}]")
                 continue
+            # Открытый вопрос (опишите, расскажите…) — ответ по фактам номера.
+            if open_fn and not buttons and not key and n_open < MAX_OPEN_ANSWERS \
+                    and not find_link(body, buttons):
+                ans = await asyncio.get_event_loop().run_in_executor(None, open_fn, body)
+                if ans:
+                    n_open += 1
+                    await _pause(10, 25)
+                    await say(ans)
+                    continue
             return result("needs_human", find_link(body, buttons), question=body[:300])
         if is_free(body) and not buttons:
             return result("already_ok")
@@ -634,6 +712,7 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
                         "transcript": acc.get("appeal_log")}
         lang = account_lang(conn, acc)
         answers = answers_for(conn, acc, lang)
+        facts = account_facts(conn, acc)
         # «идёт сейчас» — пульт мигает ▶ на плашке, пока бот отвечает
         conn.execute("UPDATE accounts SET appeal_status='running' WHERE id=?", (acc_id,))
 
@@ -641,7 +720,8 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
         return (text or "").strip() or appeal_text(lang, acc)
 
     try:
-        res = _run_with_client(acc, lambda c: run_appeal(c, text_fn, answers))
+        res = _run_with_client(acc, lambda c: run_appeal(
+            c, text_fn, answers, lambda q: open_answer(q, facts, lang)))
     except Exception as e:  # noqa: BLE001
         _log(f"#{acc_id}: {type(e).__name__}: {e}")
         with database.get_conn() as conn:

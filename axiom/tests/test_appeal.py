@@ -244,3 +244,25 @@ class AfterCaptchaTest(unittest.TestCase):
             r = asyncio.run(ap.read_result(bot, press_done=True))
         self.assertEqual(bot.clicked, ["Done"])
         self.assertEqual(r["status"], "sent")
+
+
+class FreshLinkTest(unittest.TestCase):
+    def test_done_before_check_returns_new_captcha_link(self):
+        ent = type("MessageEntityTextUrl", (), {"url": "https://telegram.org/captcha?scope=sbot_frozen&actor=new"})()
+        bot = FakeBot([("Please verify you are a human.", ["Done"]),
+                       ("Please verify you are a human.", ["Done"])])
+        bot.advance()
+        orig = bot.advance
+
+        def adv():
+            orig()
+            bot.msgs[0].entities = [ent]
+        bot.advance = adv
+
+        async def fast(*_a, **_k):
+            return None
+        with patch.object(ap, "_pause", fast), patch.object(ap.asyncio, "sleep", fast):
+            r = asyncio.run(ap.read_result(bot, press_done=True))
+        self.assertEqual(r["status"], "captcha")
+        self.assertTrue(r["fresh"])
+        self.assertIn("actor=new", r["link"])

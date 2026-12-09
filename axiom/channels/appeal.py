@@ -811,8 +811,9 @@ _DONE_BTN = ("done", "готово", "listo", "pronto", "tayyor")
 
 def _judge(m) -> dict:
     body = m.message or ""
-    if captcha_link(m) is not None:
-        return {"status": "captcha", "body": body}
+    cap = captcha_link(m)
+    if cap is not None:
+        return {"status": "captcha", "body": body, "link": cap or None, "fresh": True}
     if m.buttons:
         return {"status": "needs_human", "body": body}
     if is_done(body) or is_free(body):
@@ -837,11 +838,13 @@ async def read_result(client, press_done: bool = False) -> dict:
     btns = [b for row in (last.buttons or []) for b in row]
     done = next((b for b in btns if _norm(b.text) in _DONE_BTN), None)
     if done is None:
+        verdict["fresh"] = False
         return verdict
     await _pause(1, 3)
     await done.click()
     m = await _wait_bot(client, seen, timeout=30)
-    return _judge(m) if m is not None else {"status": "captcha", "body": ""}
+    # бот промолчал на [Done] — свежей ссылки нет, старая (из анкеты) скорее всего протухла
+    return _judge(m) if m is not None else {"status": "captcha", "body": "", "fresh": False}
 
 
 def check_after_captcha(acc_id: int, press_done: bool = True) -> dict:
@@ -857,6 +860,10 @@ def check_after_captcha(acc_id: int, press_done: bool = True) -> dict:
         return {"ok": False, "error": f"не удалось прочитать @SpamBot: {e}"}
     with database.get_conn() as conn:
         conn.execute("UPDATE accounts SET appeal_check_at=datetime('now') WHERE id=?", (acc_id,))
+        if r["status"] == "captcha" and r.get("link") and r.get("fresh"):
+            # ссылка на проверку живёт недолго (через ~час ведёт на главную telegram.org) —
+            # держим в карточке последнюю, выданную ботом в ответ на [Done]
+            conn.execute("UPDATE accounts SET appeal_link=? WHERE id=?", (r["link"], acc_id))
         if r["status"] != "captcha":
             log = ((acc.get("appeal_log") or "") + f"\n‹ {r['body']}")[:8000]
             conn.execute("UPDATE accounts SET appeal_status=?, appeal_log=?, appeal_at=datetime('now') "

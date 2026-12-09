@@ -6668,8 +6668,8 @@ async function openAgent(id){
         Текст — на языке переписки номера, можно поправить. Не подашь сам — через 72 ч после заморозки система подаст сама (не больше 5 в сутки на парк).</div>
       ${a.appeal_at?`<div class="hint" style="margin-bottom:6px"><b>Прошлая апелляция:</b> ${fmt(a.appeal_at)} · ${esc(APST[a.appeal_status]||a.appeal_status||"")}</div>`:""}
       ${a.appeal_status==="captcha"?`<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#92400e;line-height:1.5">
-        <b>🧩 Осталась проверка «я человек».</b> 1) «🧩 Пройти проверку» → поставь галочку (Telegram в браузере не нужен). 2) Вернись сюда и нажми «✅ Галочку поставил» — пульт нажмёт у бота [Done] и прочитает ответ.
-        <div class="ttoolbar" style="margin:6px 0 0">${capLink?`<a class="btn primary" href="${esc(capLink)}" target="_blank" rel="noopener">🧩 Пройти проверку</a>`:`<span class="hint">ссылки нет в переписке — открой @SpamBot</span>`}<button id="ag-appeal-check">✅ Галочку поставил</button></div></div>`:""}
+        <b>🧩 Осталась проверка «я человек».</b> 1) «🧩 Пройти проверку» — пульт возьмёт у бота свежую ссылку (старая живёт недолго) и откроет её, поставь галочку (Telegram в браузере не нужен). 2) Вернись сюда и нажми «✅ Галочку поставил» — пульт нажмёт у бота [Done] и прочитает ответ.
+        <div class="ttoolbar" style="margin:6px 0 0"><button class="primary" id="ag-appeal-go">🧩 Пройти проверку</button><button id="ag-appeal-check">✅ Галочку поставил</button></div></div>`:""}
       <textarea id="ag-appeal-text" rows="4" style="width:100%" placeholder="нажми «Подготовить текст»"></textarea>
       <div class="ttoolbar" style="margin:6px 0 0"><button id="ag-appeal-draft">✍️ Подготовить текст</button><button class="primary" id="ag-appeal-send">📨 Подать апелляцию</button></div>
       <pre id="ag-appeal-log" style="${a.appeal_log?"":"display:none;"}white-space:pre-wrap;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:8px;max-height:240px;overflow:auto;font-size:12px">${esc(a.appeal_log||"")}</pre>
@@ -6782,6 +6782,17 @@ async function openAgent(id){
   const apd=$("#ag-appeal-draft");if(apd)apd.onclick=async()=>{apd.disabled=true;apd.textContent="пишу…";
     const r=await api(`/api/account/${id}/appeal`);apd.disabled=false;apd.textContent="✍️ Подготовить текст";
     if(r.text)$("#ag-appeal-text").value=r.text; else alert(r.error||"не вышло");};
+  const apg=$("#ag-appeal-go");if(apg)apg.onclick=async()=>{
+    const w=window.open("about:blank","_blank");   // открываем сразу, иначе браузер заблокирует окно после ожидания
+    if(w)w.document.write("<p style='font:16px sans-serif;padding:20px'>Беру у @SpamBot свежую ссылку на проверку…</p>");
+    apg.disabled=true;apg.textContent="беру свежую ссылку…";
+    const r=await api(`/api/account/${id}/appeal/check`,{method:"POST"});
+    apg.disabled=false;apg.textContent="🧩 Пройти проверку";
+    if(!r.error&&r.status==="captcha"&&r.link&&r.fresh){if(w)w.location.href=r.link;else window.open(r.link,"_blank");return;}
+    if(w)w.close();
+    if(r.error)return alert("⚠️ "+r.error);
+    if(r.status!=="captcha"){alert((APST[r.status]||r.status)+(r.body?"\n\n"+r.body:""));return openAgent(id);}
+    alert("Бот не выдал новую ссылку. Нажми «📨 Подать апелляцию» ниже — пульт пройдёт анкету заново (до 4 мин) и сразу появится свежая проверка.");};
   const apc=$("#ag-appeal-check");if(apc)apc.onclick=async()=>{apc.disabled=true;apc.textContent="читаю @SpamBot…";
     const r=await api(`/api/account/${id}/appeal/check`,{method:"POST"});apc.disabled=false;apc.textContent="✅ Галочку поставил";
     alert(r.error?("⚠️ "+r.error):r.status==="captcha"?"Бот ещё ждёт галочку «я человек» — открой «🧩 Пройти проверку» и поставь её.":((APST[r.status]||r.status)+(r.body?"\n\n"+r.body:"")));

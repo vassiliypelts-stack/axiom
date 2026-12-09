@@ -340,7 +340,33 @@ _FIELDS = {
     "email": ("e-mail", "email", "почт", "correo"),
     "year": ("what year", "which year", "sign up for telegram", "signed up", "registered",
              "в каком году", "год регистрац"),
+    # Живой диалог 09.12.2026: «Please provide a brief general description outlining how you
+    # discovered Telegram and, if applicable, who invited you to join».
+    "discover": ("discovered telegram", "who invited", "how did you find", "how you found",
+                 "как вы узнали", "кто пригласил", "como conociste", "quien te invito"),
 }
+
+# «Как узнали о Telegram»: смысл один — для работы, клиенты и коллеги там. Без выдуманных
+# людей и имён (решение 09.12.2026: не врать в анкете), формулировка у каждого номера своя.
+_DISCOVER = {
+    "en": ["I started using Telegram for work, most of my clients and colleagues are there, so I installed it to stay in touch with them.",
+           "colleagues at work used it for chats and calls, so I joined too. nobody special invited me, it was just needed for work",
+           "Mostly for work. People I work with kept sending me Telegram links, so I eventually signed up",
+           "Clients and coworkers communicate there, it was easier to install it than to keep using other apps",
+           "I found it because a lot of work groups and channels are on Telegram, so I made an account"],
+    "ru": ["начал пользоваться для работы, почти все клиенты и коллеги в телеграме, поэтому и установил",
+           "коллеги по работе общались в телеграме, вот и я зарегистрировался. специально никто не приглашал",
+           "В основном для работы: люди, с которыми работаю, постоянно присылали ссылки на телеграм, пришлось завести",
+           "Клиенты и коллеги переписываются там, проще было поставить телеграм, чем сидеть в других мессенджерах",
+           "узнал потому что много рабочих чатов и каналов в телеграме, так и завел аккаунт"],
+    "es": ["empece a usar telegram por trabajo, casi todos mis clientes y colegas estan ahi",
+           "mis compañeros de trabajo lo usaban para los chats, asi que me uni tambien. nadie en especial me invito",
+           "Mas que nada por trabajo, la gente con la que trabajo me mandaba links de telegram y al final me registre"],
+}
+
+
+def discover_text(lang: str) -> str:
+    return _humanize(random.choice(_DISCOVER.get(lang) or _DISCOVER["en"]))
 
 # Telegram выдаёт id по возрастанию — по нему год регистрации оценивается грубо.
 # Купленный номер регистрировал продавец, точной даты мы не знаем, поэтому отвечаем
@@ -416,6 +442,8 @@ async def run_appeal(client, text_fn, answers: dict | None = None) -> dict:
                                                         _YEAR_PHRASES["en"]).format(y=y)
                 except Exception:  # noqa: BLE001
                     pass
+            if key == "discover" and not answers.get("discover"):
+                answers["discover"] = discover_text(answers.get("_lang", "en"))
             if key and answers.get(key):
                 await _pause(6, 18)
                 await say(answers[key])

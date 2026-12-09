@@ -178,6 +178,15 @@ class AppealTest(unittest.TestCase):
         self.assertEqual(r["status"], "sent")
         self.assertEqual(bot.sent[-1], "not sure exactly, around 2024")
 
+    def test_real_dialog_answers_how_discovered(self):
+        bot = FakeBot(REAL + [("Please enter your contact email.", []),
+                              ("Please provide a brief general description outlining how you discovered "
+                               "Telegram and, if applicable, who invited you to join.", []),
+                              ("Thank you! Your complaint has been submitted.", [])])
+        r = run(bot, {"name": "Vasiliy", "email": "v.1@example.ru", "_lang": "en"})
+        self.assertEqual(r["status"], "sent")
+        self.assertIn("work", bot.sent[-1].lower())
+
 
 if __name__ == "__main__":
     unittest.main()

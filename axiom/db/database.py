@@ -443,6 +443,10 @@ _EXTRA_ACCOUNT_COLS = {
     "appeal_at": "TEXT",
     "appeal_status": "TEXT",
     "appeal_log": "TEXT",
+    # Свой адрес номера на домене владельца с catch-all пересылкой (appeal_email_domain):
+    # выдаётся при заливке (appeal.ensure_emails), идёт в анкету @SpamBot, годится и как
+    # почта восстановления облачного пароля. Все письма приходят в один ящик владельца.
+    "email": "TEXT",
 }
 
 

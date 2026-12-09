@@ -338,7 +338,27 @@ _FIELDS = {
     "name": ("legal name", "full name", "your name", "полное имя", "фио", "имя и фамил",
              "nombre completo", "nome completo"),
     "email": ("e-mail", "email", "почт", "correo"),
+    "year": ("what year", "which year", "sign up for telegram", "signed up", "registered",
+             "в каком году", "год регистрац"),
 }
+
+# Telegram выдаёт id по возрастанию — по нему год регистрации оценивается грубо.
+# Купленный номер регистрировал продавец, точной даты мы не знаем, поэтому отвечаем
+# «примерно» — так же, как спрашивает сам бот.
+_ID_YEARS = [(1_000_000_000, 2019), (2_000_000_000, 2021), (5_000_000_000, 2021),
+             (6_000_000_000, 2022), (6_600_000_000, 2023), (7_400_000_000, 2024),
+             (8_000_000_000, 2025)]
+
+
+def year_from_id(uid: int) -> int:
+    for bound, year in _ID_YEARS:
+        if uid < bound:
+            return year
+    return 2026
+
+
+_YEAR_PHRASES = {"ru": "точно не помню, примерно {y}", "en": "not sure exactly, around {y}",
+                 "es": "no recuerdo exacto, mas o menos {y}", "pt": "não lembro exato, por volta de {y}"}
 
 
 def field_asked(text: str) -> str | None:
@@ -389,6 +409,13 @@ async def run_appeal(client, text_fn, answers: dict | None = None) -> dict:
             key = field_asked(body)
             if is_done(body) and not key:
                 return result("sent")
+            if key == "year" and not answers.get("year"):
+                try:
+                    y = year_from_id((await client.get_me()).id)
+                    answers["year"] = _YEAR_PHRASES.get(answers.get("_lang", "en"),
+                                                        _YEAR_PHRASES["en"]).format(y=y)
+                except Exception:  # noqa: BLE001
+                    pass
             if key and answers.get(key):
                 await _pause(6, 18)
                 await say(answers[key])
@@ -516,9 +543,34 @@ def answers_for(conn, acc: dict, lang: str = "ru") -> dict:
     domain = (database.get_setting(conn, "appeal_email_domain", "") or "").strip().lstrip("@")
     if email:
         out["email"] = email
+    elif acc.get("email"):
+        out["email"] = acc["email"]
     elif domain:
         out["email"] = account_email(acc, domain)
+    out["_lang"] = lang
     return out
+
+
+def ensure_emails() -> int:
+    """Выдать адрес на домене каждому аккаунту без него (новые после заливки, старые —
+    разом при первом запуске). Домен — настройка appeal_email_domain. Сколько выдано."""
+    with database.get_conn() as conn:
+        domain = (database.get_setting(conn, "appeal_email_domain", "") or "").strip()
+        if not domain:
+            return 0
+        rows = conn.execute("SELECT * FROM accounts WHERE COALESCE(email,'')='' "
+                            "AND status<>'archived'").fetchall()
+        taken = {r["email"] for r in conn.execute(
+            "SELECT email FROM accounts WHERE COALESCE(email,'')<>''")}
+        n = 0
+        for r in rows:
+            e = account_email(dict(r), domain)
+            if e in taken:                         # тот же номер-хвост у двух — добавим id
+                e = e.replace("@", f".{r['id']}@", 1)
+            conn.execute("UPDATE accounts SET email=? WHERE id=?", (e, r["id"]))
+            taken.add(e)
+            n += 1
+        return n
 
 
 def account_email(acc: dict, domain: str) -> str:

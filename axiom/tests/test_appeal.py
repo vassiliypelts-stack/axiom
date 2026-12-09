@@ -161,6 +161,23 @@ class AppealTest(unittest.TestCase):
         self.assertEqual(r["status"], "sent")
         self.assertEqual(bot.sent[-2:], ["Vasiliy", "vasiliy.5493@example.ru"])
 
+    def test_year_from_id(self):
+        self.assertEqual(ap.year_from_id(500_000_000), 2019)
+        self.assertEqual(ap.year_from_id(7_100_000_000), 2024)
+        self.assertEqual(ap.year_from_id(8_300_000_000), 2026)
+
+    def test_real_dialog_answers_year(self):
+        bot = FakeBot(REAL + [("Please enter your contact email.", []),
+                              ("Approximately, what year did you sign up for Telegram with this account?", []),
+                              ("Thank you! Your complaint has been submitted.", [])])
+
+        async def me():
+            return type("Me", (), {"id": 7_100_000_000})()
+        bot.get_me = me
+        r = run(bot, {"name": "Vasiliy", "email": "v.1@example.ru", "_lang": "en"})
+        self.assertEqual(r["status"], "sent")
+        self.assertEqual(bot.sent[-1], "not sure exactly, around 2024")
+
 
 if __name__ == "__main__":
     unittest.main()

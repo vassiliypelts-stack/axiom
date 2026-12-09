@@ -6679,6 +6679,7 @@ async function openAgent(id){
     </div>
     <div class="row2"><div class="field"><label>Ярлык</label><input data-k="label" value="${esc(a.label||"")}"></div>
       <div class="field"><label>Телефон</label><input data-k="phone" class="mono" value="${esc(a.phone||"")}"></div></div>
+    ${a.email?`<div class="hint" style="margin:-4px 0 10px">✉️ почта номера: <b class="mono">${esc(a.email)}</b> <span style="opacity:.7">(письма приходят в общий ящик; для анкеты @SpamBot и восстановления пароля)</span></div>`:""}
     <div class="row2"><div class="field"><label>Ник TG</label><input data-k="username" value="${esc(a.username||"")}"></div>
       <div class="field"><label>Лимит/день</label><input data-k="daily_limit" type="number" class="mono" value="${a.daily_limit||15}"></div></div>
     <div class="row2"><div class="field"><label>Роль</label><select data-k="role">${roleOpts}</select></div>

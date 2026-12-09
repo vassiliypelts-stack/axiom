@@ -4053,6 +4053,9 @@ def _appeal_scheduler() -> None:
     while True:
         try:
             from channels import appeal
+            n = appeal.ensure_emails()   # новым аккаунтам после заливки — свой адрес
+            if n:
+                print(f"[appeal] выдал email {n} аккаунтам")
             r = appeal.tick()
             if r:
                 print(f"[appeal] авто: {r}")

@@ -806,23 +806,45 @@ def appeal_account(acc_id: int, how: str = "вручную", force: bool = False
     return {"ok": True, "lang": lang, **res}
 
 
-async def read_result(client) -> dict:
-    """После галочки оператора: последнее сообщение бота. Ничего не пишем и не жмём."""
-    for m in await client.get_messages(BOT, limit=3):
-        if m.out:
-            continue
-        body = m.message or ""
-        if captcha_link(m) is not None:
-            return {"status": "captcha", "body": body}
-        if m.buttons:
-            return {"status": "needs_human", "body": body}
-        if is_done(body) or is_free(body):
-            return {"status": "sent" if is_done(body) else "already_ok", "body": body}
+_DONE_BTN = ("done", "готово", "listo", "pronto", "tayyor")
+
+
+def _judge(m) -> dict:
+    body = m.message or ""
+    if captcha_link(m) is not None:
+        return {"status": "captcha", "body": body}
+    if m.buttons:
         return {"status": "needs_human", "body": body}
-    return {"status": "captcha", "body": ""}
+    if is_done(body) or is_free(body):
+        return {"status": "sent" if is_done(body) else "already_ok", "body": body}
+    return {"status": "needs_human", "body": body}
 
 
-def check_after_captcha(acc_id: int) -> dict:
+async def read_result(client, press_done: bool = False) -> dict:
+    """После галочки оператора. press_done — нажать под проверкой кнопку [Done]: без неё
+    бот не отвечает (живой диалог 09.12.2026). Без press_done только читаем."""
+    seen: set = set()
+    last = None
+    for m in await client.get_messages(BOT, limit=3):
+        seen.add((m.id, m.message or "", len(m.buttons or [])))
+        if not m.out and last is None:
+            last = m
+    if last is None:
+        return {"status": "captcha", "body": ""}
+    verdict = _judge(last)
+    if verdict["status"] != "captcha" or not press_done:
+        return verdict
+    btns = [b for row in (last.buttons or []) for b in row]
+    done = next((b for b in btns if _norm(b.text) in _DONE_BTN), None)
+    if done is None:
+        return verdict
+    await _pause(1, 3)
+    await done.click()
+    m = await _wait_bot(client, seen, timeout=30)
+    return _judge(m) if m is not None else {"status": "captcha", "body": ""}
+
+
+def check_after_captcha(acc_id: int, press_done: bool = True) -> dict:
     """Проверить, принял ли бот апелляцию после того, как оператор прошёл проверку."""
     with database.get_conn() as conn:
         row = conn.execute("SELECT * FROM accounts WHERE id=?", (acc_id,)).fetchone()
@@ -830,7 +852,7 @@ def check_after_captcha(acc_id: int) -> dict:
         return {"ok": False, "error": "аккаунт не найден"}
     acc = dict(row)
     try:
-        r = _run_with_client(acc, read_result)
+        r = _run_with_client(acc, lambda c: read_result(c, press_done))
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"не удалось прочитать @SpamBot: {e}"}
     with database.get_conn() as conn:
@@ -964,5 +986,5 @@ def poll_captcha() -> str | None:
     if not r:
         return None
     acc = {"id": r["id"]}
-    res = check_after_captcha(acc["id"])
+    res = check_after_captcha(acc["id"], press_done=False)   # [Done] жмёт только оператор
     return f"#{acc['id']}: {res.get('status') or res.get('error')}"

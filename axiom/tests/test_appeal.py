@@ -229,3 +229,18 @@ class CaptchaTest(unittest.TestCase):
         m.entities = [ent]
         self.assertIn("telegram.org/captcha", ap.captcha_link(m))
         self.assertIsNone(ap.captcha_link(Msg(2, "Please enter your full legal name.")))
+
+
+class AfterCaptchaTest(unittest.TestCase):
+    def test_done_button_pressed_then_confirmation_read(self):
+        bot = FakeBot([("Please verify you are a human.", ["Done"]),
+                       ("Thank you! Your appeal has been submitted to our moderators.", [])])
+        bot.advance()
+
+        async def fast(*_a, **_k):
+            return None
+        with patch.object(ap, "_pause", fast), patch.object(ap.asyncio, "sleep", fast):
+            self.assertEqual(asyncio.run(ap.read_result(bot))["status"], "captcha")
+            r = asyncio.run(ap.read_result(bot, press_done=True))
+        self.assertEqual(bot.clicked, ["Done"])
+        self.assertEqual(r["status"], "sent")

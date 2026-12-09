@@ -121,30 +121,68 @@ _MANNERS = [
 ]
 
 
+# соседние клавиши: промах пальцем по клавиатуре (йцукен / qwerty)
+_NEAR = {}
+for _row in ("йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю", "qwertyuiop", "asdfghjkl", "zxcvbnm"):
+    for _i, _c in enumerate(_row):
+        _NEAR[_c] = (_row[_i - 1] if _i else "") + (_row[_i + 1] if _i + 1 < len(_row) else "")
+
+
 def _humanize(text: str, rnd: random.Random | None = None) -> str:
-    """0–2 мелких огреха поверх готового текста: строчная первая буква, пропущенная
-    запятая, перестановка соседних букв в одном длинном слове, без точки в конце,
-    скобочка/эмодзи. Смысл не трогаем."""
+    """Делает текст похожим на набранный с телефона второпях: 1–4 огреха из набора —
+    строчные буквы, пропавшие запятые/точки, опечатки (перестановка, пропуск, удвоение,
+    соседняя клавиша), слипшиеся/двойные пробелы, хвост «))» или 🙏. Опечаток не больше
+    двух и только в длинных словах, чтобы смысл читался."""
     r = rnd or random
     t = text.strip()
-    tweaks = r.sample(["lower", "comma", "typo", "nodot", "tail"], k=r.choice([0, 1, 1, 2, 2]))
-    if "lower" in tweaks and t[:1].isupper():
+    pool = ["lower", "alllower", "comma", "allcomma", "typo", "typo2", "nodot",
+            "tail", "space", "dots", "nocap"]
+    tweaks = set(r.sample(pool, k=r.choice([1, 2, 2, 3, 3, 4])))
+
+    def typo(t: str) -> str:
+        words = [m for m in re.finditer(r"[^\W\d_]{6,}", t) if "@" not in t[max(0, m.start() - 1):m.end() + 1]]
+        if not words:
+            return t
+        w = r.choice(words)
+        i = r.randrange(w.start() + 1, w.end() - 2)
+        kind = r.choice(["swap", "drop", "double", "near"])
+        if kind == "swap":
+            return t[:i] + t[i + 1] + t[i] + t[i + 2:]
+        if kind == "drop":
+            return t[:i] + t[i + 1:]
+        if kind == "double":
+            return t[:i] + t[i] + t[i:]
+        near = _NEAR.get(t[i].lower(), "")
+        return t[:i] + r.choice(near) + t[i + 1:] if near else t[:i] + t[i + 1] + t[i] + t[i + 2:]
+
+    if "alllower" in tweaks:
+        t = t.lower()
+    elif "lower" in tweaks and t[:1].isupper():
         t = t[0].lower() + t[1:]
-    if "comma" in tweaks:
+    if "nocap" in tweaks:  # после точки продолжает со строчной
+        t = re.sub(r"([.!?] )([A-ZА-ЯЁ])", lambda m: m.group(1) + m.group(2).lower(), t)
+    if "allcomma" in tweaks:
+        t = t.replace(", ", " ")
+    elif "comma" in tweaks:
         commas = [m.start() for m in re.finditer(r", ", t)]
         if commas:
             k = r.choice(commas)
             t = t[:k] + t[k + 1:]
+    if "dots" in tweaks:  # точки внутри → ничего или многоточие
+        t = re.sub(r"\. (?=\S)", lambda m: r.choice([" ", ".. ", "... ", ". "]), t)
     if "typo" in tweaks:
-        words = [m for m in re.finditer(r"[^\W\d_]{6,}", t)]
-        if words:
-            w = r.choice(words)
-            i = r.randrange(w.start() + 1, w.end() - 2)
-            t = t[:i] + t[i + 1] + t[i] + t[i + 2:]
-    if "nodot" in tweaks and t.endswith("."):
-        t = t[:-1]
+        t = typo(t)
+    if "typo2" in tweaks:
+        t = typo(t)
+    if "space" in tweaks:
+        gaps = [m.start() for m in re.finditer(r"[,.] ", t)]
+        if gaps:
+            k = r.choice(gaps)
+            t = t[:k + 1] + r.choice(["", "  "]) + t[k + 2:]
+    if "nodot" in tweaks:
+        t = t.rstrip(".")
     if "tail" in tweaks and not re.search(r"[)(🙏]$|:\($", t):
-        t = t.rstrip(".") + r.choice([" 🙏", ")", " (", " 🙏🙏", "))"])
+        t = t.rstrip(".") + r.choice([" 🙏", ")", " (", " 🙏🙏", "))", " ((", "!!"])
     return t
 
 

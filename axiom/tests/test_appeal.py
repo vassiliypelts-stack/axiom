@@ -130,7 +130,7 @@ class AppealTest(unittest.TestCase):
         outs = {ap._humanize(base, random.Random(i)) for i in range(30)}
         self.assertGreater(len(outs), 5)
         for o in outs:
-            self.assertGreater(len(o), len(base) - 5)
+            self.assertGreater(len(o), len(base) * 0.85)
 
     def test_female_forms(self):
         self.assertTrue(ap._is_female({"label": "Полина633"}))

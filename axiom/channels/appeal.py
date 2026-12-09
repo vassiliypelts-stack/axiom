@@ -397,7 +397,7 @@ _FIELDS = {
     "name": ("legal name", "full name", "your name", "полное имя", "фио", "имя и фамил",
              "nombre completo", "nome completo"),
     "email": ("e-mail", "email", "почт", "correo"),
-    "year": ("what year", "which year", "sign up for telegram", "signed up", "registered",
+    "year": ("what year", "which year", "valid year", "sign up for telegram", "signed up", "registered",
              "в каком году", "год регистрац"),
     # Живой диалог 09.12.2026: «Please provide a brief general description outlining how you
     # discovered Telegram and, if applicable, who invited you to join».
@@ -514,8 +514,8 @@ def year_from_id(uid: int) -> int:
     return 2026
 
 
-_YEAR_PHRASES = {"ru": "точно не помню, примерно {y}", "en": "not sure exactly, around {y}",
-                 "es": "no recuerdo exacto, mas o menos {y}", "pt": "não lembro exato, por volta de {y}"}
+# Бот принимает только число: на «примерно 2026» ответил «Please send me a valid year.» (09.12.2026)
+_YEAR_PHRASES = {"en": "{y}"}
 
 
 def field_asked(text: str) -> str | None:

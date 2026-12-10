@@ -2823,6 +2823,17 @@ async function viewAgents(v){
         if(r.spam_pause_until&&new Date(r.spam_pause_until+"Z")>new Date())
           return base+` <span class="badge b-stop" title="PeerFlood ×${r.spam_flood_count||1} — Telegram придержал холодные ЛС этим номером. Снимется само">⏸ до ${fmt(r.spam_pause_until)}</span>`;
         return base;}},
+      // Сколько раз номер ловил PeerFlood за всю жизнь. 10.12.2026 в команде 9407
+      // нашлись номера с 33-37 повторами: они каждый заход снова уходили в паузу,
+      // а увидеть это можно было только наведя мышь на бейдж паузы. Колонка
+      // сортируется — «худшие» поднимаются наверх одним кликом.
+      {key:"spam_flood_count",label:"PeerFlood",cls:"mono",render:r=>{
+        const n=Number(r.spam_flood_count)||0;
+        if(!n)return '<span class="no" title="Telegram ни разу не придерживал холодные ЛС этим номером">0</span>';
+        const cls=n>=10?'b-stop':n>=5?'b-nurture':'b-won';
+        const tip=n>=10?'Ловит PeerFlood раз за разом: в холодную рассылку не ставить, только чаты и комментарии'
+          :n>=5?'Частые PeerFlood: снизить норму или дать отдохнуть':'Редкие PeerFlood: норма';
+        return `<span class="badge ${cls}" title="${esc(tip)}">×${n}</span>`;}},
       {key:"warm_stage",label:"Прогрев",render:r=>{
         // Родной номер (protected) автоматика не греет — warming_accounts() его
         // отсекает. Бейдж смотрел только на status и рисовал «прогрев 0/14 дн»

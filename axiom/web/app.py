@@ -1972,11 +1972,32 @@ def _wa_node() -> str | None:
                                     if Path(r"C:\Program Files\nodejs\node.exe").exists() else None)
 
 
+def _wa_modules_outdated() -> bool:
+    """Установленный Baileys другой старшей версии, чем требует package.json.
+
+    node_modules и package-lock на сервере не в git: без этой проверки смена версии
+    в package.json деплоем не доезжала бы — модули ставились только при первом
+    запуске. 08.12.2026 WhatsApp перестал принимать отправку от Baileys 6.7.24
+    (bad-request 400 на sendMessage у всех номеров), 7.2.1 отправляет."""
+    import json as _json
+    import re
+    try:
+        want = _json.loads((WA_DIR / "package.json").read_text(encoding="utf-8"))[
+            "dependencies"]["@whiskeysockets/baileys"]
+        have = _json.loads((WA_DIR / "node_modules" / "@whiskeysockets" / "baileys" /
+                            "package.json").read_text(encoding="utf-8"))["version"]
+    except (OSError, KeyError, ValueError):
+        return False
+    w = re.search(r"\d+", want)
+    h = re.search(r"\d+", have)
+    return bool(w and h and w.group() != h.group())
+
+
 def _wa_ensure_modules() -> str | None:
     """node_modules ставим сами при первом запуске на сервере. None — всё готово."""
     import shutil
     import subprocess
-    if (WA_DIR / "node_modules" / "@whiskeysockets").exists():
+    if (WA_DIR / "node_modules" / "@whiskeysockets").exists() and not _wa_modules_outdated():
         return None
     npm = shutil.which("npm")
     if not npm:

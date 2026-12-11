@@ -394,8 +394,17 @@ async function handleIncoming(sock, m) {
   if (m.key.fromMe) return;
   const rawJid = m.key.remoteJid || "";
   if (rawJid.endsWith("@g.us") || rawJid === "status@broadcast" || rawJid.endsWith("@newsletter")) return;
-  const jid = phoneJidOf(m.key);
-  const phone = jid.split("@")[0].replace(/\D/g, "");
+  let jid = phoneJidOf(m.key);
+  if (jid.endsWith("@lid")) {
+    // Baileys 7: номер не пришёл в ключе — спрашиваем таблицу LID→номер у сокета.
+    try {
+      const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid);
+      if (pn) jid = pn;
+    } catch (e) {
+      console.error(`[lid] не нашёл номер для ${jid}: ${e.message}`);
+    }
+  }
+  const phone = jid.split("@")[0].split(":")[0].replace(/\D/g, "");
   let text = extractText(m);
   let voice = null;
   if (!text) {

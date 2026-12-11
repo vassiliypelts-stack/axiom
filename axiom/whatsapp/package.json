@@ -10,7 +10,7 @@
     "outreach": "node index.js --outreach 3"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.9",
+    "@whiskeysockets/baileys": "^7.2.1",
     "https-proxy-agent": "^7.0.5",
     "pino": "^9.5.0",
     "qrcode-terminal": "^0.12.0",

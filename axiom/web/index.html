@@ -1854,6 +1854,45 @@ async function openAudience(cid){
   };
   await draw();
 }
+// Сводная таблица дашборда: направления заработка (строки) и их цифры, ниже —
+// сообщество «Прогрессивные», риэлторы и партнёры-консультанты. Данные — /api/stats/directions.
+async function loadDashDirections(){
+  const box=document.getElementById("dash-dir-body");if(!box)return;
+  let d;try{d=await api("/api/stats/directions");}catch(e){box.textContent="не удалось загрузить сводку";return;}
+  const n=x=>(x==null?"—":(+x).toLocaleString("ru-RU"));
+  const th='style="text-align:right;padding:6px 10px;font-weight:600;white-space:nowrap"';
+  const td='style="text-align:right;padding:7px 10px;font-variant-numeric:tabular-nums"';
+  const tdl='style="text-align:left;padding:7px 10px"';
+  const tch=t=>t?`<td ${td}>${n(t.day)}</td><td ${td}>${n(t.week)}</td><td ${td}>${n(t.month)}</td>`
+                 :`<td ${td}>—</td><td ${td}>—</td><td ${td}>—</td>`;
+  const dirRows=(d.directions||[]).map(r=>r.no_pipeline
+    ?`<tr style="border-top:1px solid var(--border);opacity:.7"><td ${tdl}><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div></td>
+       <td colspan="7" style="padding:7px 10px" class="sub">воронки в CRM ещё нет — заведите воронку с «мышлен» или «терап» в названии, и цифры появятся</td></tr>`
+    :`<tr style="border-top:1px solid var(--border)"><td ${tdl}><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div></td>
+       <td ${td}>${n(r.total)}</td><td ${td}><b>${n(r.replied)}</b></td><td ${td}>${n(r.meetings)}</td>
+       <td ${td}><b style="color:var(--accent)">${n(r.won_n)}</b> <span class="sub">${esc(r.won)}</span></td>${tch(r.touches)}</tr>`).join("");
+  const re=d.realty||{},pa=d.partners||{};
+  const segRow=(title,what,s,first)=>`<tr style="border-top:1px solid var(--border)"><td ${tdl}><b>${title}</b><div class="sub">${what}</div></td>
+       <td ${td}>${first}</td><td ${td}>${n(s.base)}</td><td ${td}>${n(s.replied)}</td><td ${td}><b>${n(s.interested)}</b></td>
+       <td ${td}><b style="color:var(--accent)">${n(s.active)}</b></td>${tch(s.touches)}</tr>`;
+  box.className="";
+  box.innerHTML=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
+    <thead><tr class="sub"><th style="text-align:left;padding:6px 10px">Направление</th><th ${th}>В воронке</th>
+      <th ${th} title="Ответили / сказали «интересно» и дальше по воронке">Заявки</th><th ${th}>Встречи</th><th ${th}>Клиенты</th>
+      <th ${th} title="Скольким людям написали сегодня">Касаний сегодня</th><th ${th}>за 7 дней</th><th ${th}>за 30 дней</th></tr></thead>
+    <tbody>${dirRows}</tbody></table>
+    <div style="display:flex;gap:16px;align-items:baseline;margin:16px 10px 6px;flex-wrap:wrap">
+      <span>👥 Сообщество «Прогрессивные»: <b style="font-size:18px;color:var(--accent)">${n(d.progressive)}</b> участников</span>
+      <span class="sub">там же — реклама курсов и анонсы</span></div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px">
+    <thead><tr class="sub"><th style="text-align:left;padding:6px 10px">Партнёры</th><th ${th}>Каналов/чатов</th><th ${th}>База</th>
+      <th ${th}>Ответили</th><th ${th} title="Сказали «интересно» — сделка в диалоге и дальше">Заявки</th>
+      <th ${th} title="Писали нам за последние 30 дней — с ними сейчас идёт разговор">Активных (обсуждаем)</th>
+      <th ${th}>Касаний сегодня</th><th ${th}>за 7 дней</th><th ${th}>за 30 дней</th></tr></thead>
+    <tbody>${segRow("Агентства недвижимости / риэлторы","партнёры и клиенты",re,n(re.chats))}
+      ${segRow("Консультанты и тренеры","база и коммуникации",pa,"—")}</tbody></table></div>`;
+}
+
 async function viewDashboard(v){
   const s=STATE.stats=await api("/api/stats");
   const a=s.accounts||{},r=s.resources||{},m=s.marketing||{},t=s.tasks||{};
@@ -1909,6 +1948,10 @@ async function viewDashboard(v){
         <button class="dash-run" id="conv-run"><span class="d"></span>Запустить конвейер</button></div>
       <div class="conv" id="conv"><div class="belt"></div><div class="pkg a"></div><div class="pkg b"></div><div class="pkg c"></div>${conv}</div>
     </section>
+    <section class="dash-glass dash-card" id="dash-dir" style="margin-bottom:14px">
+      <div class="dash-chh"><span class="ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="3" width="16" height="14" rx="2"/><line x1="2" y1="8" x2="18" y2="8"/><line x1="8" y1="8" x2="8" y2="17"/></svg></span><h3>Сводка · на чём зарабатываем</h3><span class="tag">цифры по направлениям</span></div>
+      <div id="dash-dir-body" class="sub" style="padding:6px 0">загружаю…</div>
+    </section>
     <div class="dash-grid">
       <section class="dash-glass dash-card d-sales">
         <div class="dash-chh"><span class="ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="9" r="7"/><circle cx="9" cy="9" r="3"/><circle cx="9" cy="9" r="1" fill="currentColor"/></svg></span><h3>Продажи · CRM</h3><span class="tag">${s.total||0} контакт</span></div>
@@ -1951,6 +1994,7 @@ async function viewDashboard(v){
   </div>`;
 
   wireCollapse(v);   // все карточки дашборда — сворачиваемые кликом по шапке
+  loadDashDirections();   // сводная таблица по направлениям — отдельным запросом, не держит экран
 
   // живые часы «обновлено» в шапке
   const clockEl=$("#dash-clock");if(clockEl){clockEl.textContent=new Date().toLocaleTimeString("ru-RU",{hour12:false});}

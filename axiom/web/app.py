@@ -339,6 +339,124 @@ def stats() -> JSONResponse:
     })
 
 
+# Направления, на которых Василий зарабатывает: строки сводной таблицы дашборда.
+# match — подстроки имени воронки CRM (pipelines.name), регистр не важен. Воронки
+# нет — строка всё равно показывается, с пометкой «нет воронки», чтобы дыра была видна.
+_DIRECTIONS = [
+    {"key": "vibe", "title": "ИИ100Вайб", "what": "клиенты для бизнеса, автоматизация, ИИ-агенты",
+     "match": ["ии100вайб", "100вайб"], "won": "клиентов"},
+    {"key": "proryv", "title": "ИИ-Прорыв", "what": "обучение вайбкодингу, система клиентов, контент-завод",
+     "match": ["ии-прорыв", "прорыв"], "won": "участников"},
+    {"key": "mind", "title": "Курс мышления и состояния", "what": "курс + терапия",
+     "match": ["мышлен", "состоян", "терап"], "won": "участников"},
+    {"key": "coop", "title": "Кооператив", "what": "квартиры под 1%, команда работает",
+     "match": ["гпкооп", "кооп"], "won": "сделок"},
+    {"key": "krym", "title": "ГГКрым", "what": "усадьба в Крыму",
+     "match": ["ггкрым", "крым"], "won": "сделок"},
+]
+_REPLIED = ("in_dialog", "meeting_set", "met", "won")   # «сказал интересно» и дальше
+_MEETING = ("meeting_set", "met", "won")
+_PROG_CACHE: dict = {"ts": 0.0, "n": None}
+
+
+def _progressive_members() -> int | None:
+    """Участников в сообществе «Прогрессивные» — у бота сообщества, кэш 10 минут."""
+    import time as _t
+    if _t.time() - _PROG_CACHE["ts"] < 600:
+        return _PROG_CACHE["n"]
+    n = None
+    try:
+        from channels import invite_links as _il
+        if _il.available():
+            n = int(_il._bot("getChatMemberCount", chat_id=_il._chat_id()))
+    except Exception:  # noqa: BLE001 — бот недоступен (локально его нет), таблицу не роняем
+        n = None
+    _PROG_CACHE.update(ts=_t.time(), n=n)
+    return n
+
+
+@app.get("/api/stats/directions")
+def stats_directions() -> JSONResponse:
+    """Сводная таблица дашборда: цифры по направлениям заработка + сообщество,
+    риэлторы и партнёры-консультанты. Касания — исходящие сообщения людям этой
+    воронки/сегмента за сегодня / 7 / 30 дней (время в базе — UTC)."""
+    periods = {"day": "-1 day", "week": "-7 days", "month": "-30 days"}
+    with database.get_conn() as conn:
+        pipes = conn.execute("SELECT id, name FROM pipelines").fetchall()
+
+        def touches(where_contact: str, params: tuple = ()) -> dict:
+            out = {}
+            for k, delta in periods.items():
+                cond = "date(m.ts)=date('now')" if k == "day" else f"m.ts >= datetime('now','{delta}')"
+                out[k] = conn.execute(
+                    f"SELECT COUNT(DISTINCT m.contact_id) c FROM messages m "
+                    f"WHERE m.direction='out' AND {cond} AND m.contact_id IN ({where_contact})",
+                    params).fetchone()["c"]
+            return out
+
+        rows = []
+        for d in _DIRECTIONS:
+            ids = [p["id"] for p in pipes
+                   if any(s in (p["name"] or "").lower() for s in d["match"])]
+            row = {k: d[k] for k in ("key", "title", "what", "won")}
+            if not ids:
+                row["no_pipeline"] = True
+                rows.append(row)
+                continue
+            q = ",".join("?" * len(ids))
+            st = {r["stage"] or "new": r["n"] for r in conn.execute(
+                f"SELECT stage, COUNT(*) n FROM deals WHERE COALESCE(archived,0)=0 "
+                f"AND pipeline_id IN ({q}) GROUP BY stage", ids)}
+            row.update(
+                total=sum(st.values()),
+                replied=sum(st.get(s, 0) for s in _REPLIED),
+                meetings=sum(st.get(s, 0) for s in _MEETING),
+                won_n=st.get("won", 0),
+                touches=touches(f"SELECT contact_id FROM deals WHERE COALESCE(archived,0)=0 "
+                                f"AND pipeline_id IN ({q})", tuple(ids)),
+            )
+            rows.append(row)
+
+        # Риэлторы: каналы/чаты недвижимости в каталоге + люди сегмента «недвижимость».
+        realty_chats = conn.execute(
+            "SELECT COUNT(*) c FROM chats WHERE topic LIKE '%недвиж%' OR title LIKE '%риел%' "
+            "OR title LIKE '%риэл%' OR title LIKE '%Риел%' OR title LIKE '%Риэл%'").fetchone()["c"]
+        realty_sql = ("SELECT id FROM contacts WHERE deleted_at IS NULL AND COALESCE(is_test,0)=0 "
+                      "AND (segment='недвижимость' OR niche LIKE '%недвиж%' OR niche LIKE '%риел%' "
+                      "OR niche LIKE '%риэл%' OR id IN (SELECT contact_id FROM campaign_contacts "
+                      "WHERE campaign_id IN (SELECT id FROM campaigns WHERE name LIKE '%риел%' "
+                      "OR name LIKE '%риэл%' OR name LIKE '% АН %' OR name LIKE '%Агентства недвиж%')))")
+
+        # Партнёры: консультанты и тренеры (ниша + контакты партнёрских кампаний).
+        partner_sql = ("SELECT id FROM contacts WHERE deleted_at IS NULL AND COALESCE(is_test,0)=0 "
+                       "AND (niche LIKE '%консалт%' OR niche LIKE '%тренинг%' OR niche LIKE '%тренер%' "
+                       "OR niche LIKE '%коуч%' OR id IN (SELECT contact_id FROM campaign_contacts "
+                       "WHERE campaign_id IN (SELECT id FROM campaigns WHERE name LIKE '%Нетворкинг%' "
+                       "OR name LIKE '%Консалт%' OR name LIKE '%партн%')))")
+
+        def segment(sql: str) -> dict:
+            base = conn.execute(f"SELECT COUNT(*) c FROM ({sql})").fetchone()["c"]
+            # ответили = было хоть одно входящее; активные = писали нам за 30 дней
+            replied = conn.execute(
+                f"SELECT COUNT(DISTINCT contact_id) c FROM messages WHERE direction='in' "
+                f"AND contact_id IN ({sql})").fetchone()["c"]
+            active = conn.execute(
+                f"SELECT COUNT(DISTINCT contact_id) c FROM messages WHERE direction='in' "
+                f"AND ts >= datetime('now','-30 days') AND contact_id IN ({sql})").fetchone()["c"]
+            interested = conn.execute(
+                f"SELECT COUNT(DISTINCT contact_id) c FROM deals WHERE COALESCE(archived,0)=0 "
+                f"AND stage IN ('in_dialog','meeting_set','met','won') AND contact_id IN ({sql})"
+            ).fetchone()["c"]
+            return {"base": base, "replied": replied, "active": active,
+                    "interested": interested, "touches": touches(sql)}
+
+        realty = segment(realty_sql)
+        realty["chats"] = realty_chats
+        partners = segment(partner_sql)
+    return JSONResponse({"directions": rows, "progressive": _progressive_members(),
+                         "realty": realty, "partners": partners})
+
+
 @app.get("/api/sms/countries")
 def sms_countries() -> JSONResponse:
     """hero-sms: баланс + страны с ценой/наличием для tg. READ-ONLY, денег не тратит —

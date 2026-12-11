@@ -793,6 +793,8 @@ def api_reflection(data: dict = Body(...)) -> JSONResponse:
 def jarvis_today() -> JSONResponse:
     """Коротко для Джарвиса: какой сейчас игровой день, заполнены ли итоги, когда напоминать."""
     with database.get_conn() as conn:
+        # Джарвис спрашивает каждые 5 минут: пока он на связи, вечернее напоминание шлёт он (с кнопкой)
+        database.set_setting(conn, "jarvis_seen", str(int(time.time())))
         now = _now_local(conn)
         day = now.strftime("%Y-%m-%d")
         b = board(conn, day)
@@ -933,7 +935,12 @@ def _tick_telegram() -> None:
         if hm >= evening and database.get_setting(conn, "game_sent_evening", "") != day:
             database.set_setting(conn, "game_sent_evening", day)
             b = board(conn, day)
-            if not b["reflection"]:
+            try:
+                jarvis_alive = time.time() - int(database.get_setting(conn, "jarvis_seen", "0") or 0) < 20 * 60
+            except ValueError:
+                jarvis_alive = False
+            # Джарвис сам пришлёт итоги с кнопкой «Заполнить» — без дубля в тот же чат
+            if not b["reflection"] and not jarvis_alive:
                 _send_owner(conn, evening_text(b))
 
 

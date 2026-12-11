@@ -210,8 +210,18 @@
   .dash-chh .caret{margin-left:8px;color:var(--muted);font-size:11px;transition:transform .15s;}
   .dash-chh .tag+.caret{margin-left:8px;}
   .dash-chh .caret:only-of-type{margin-left:auto;}
-  .clp>*:not(.dash-chh){display:none!important;}
+  .clp>*:not(.dash-chh):not(.cardh){display:none!important;}
   .clp .dash-chh{margin-bottom:0;}
+  /* Блоки дашборда — в одной сетке, порядок меняется перетаскиванием за ⠿ в шапке
+     и запоминается в браузере (axiom_dash_order). dense — чтобы после перестановки
+     узкие карточки заполняли дыры, а не оставляли пустые клетки. */
+  .dash-grid{grid-auto-flow:row dense;}
+  .dash-grid>.dash-wide{grid-column:1/-1;margin-bottom:0;}
+  .dash-hh.dash-chh{margin-bottom:24px;} .clp .dash-hh.dash-chh{margin-bottom:0;}
+  .dash-grip{cursor:grab;color:var(--muted);font-size:15px;padding:0 4px;line-height:1;flex:none;}
+  .dash-grip:hover{color:var(--accent);}
+  .dash-grid>.dragging{opacity:.4;}
+  .dash-grid>.drop-before{outline:3px dashed var(--accent);outline-offset:3px;}
   .clp .caret{transform:rotate(-90deg);}
   /* Сворачивание карточек без .dash-chh (панели «Аккаунтов»): шапкой служит первая
      строка карточки, помеченная .cardh. Экран начинался семью развёрнутыми блоками,
@@ -219,7 +229,7 @@
      чем пользуется раз в неделю. */
   .cardh{cursor:pointer;user-select:none;}
   .cardh .caret{margin-left:8px;color:var(--muted);font-size:11px;transition:transform .15s;flex:none;}
-  .clp>*:not(.cardh){display:none!important;}
+  .clp>*:not(.cardh):not(.dash-chh){display:none!important;}
   .clp>.cardh{margin-bottom:0!important;}
   .clp .cardh .caret{transform:rotate(-90deg);}
   .dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:10px;}
@@ -1456,7 +1466,7 @@ function wireCollapse(scope){
     if(h.dataset.clp)return;            // повторный вызов после ре-рендера — не дублируем
     h.dataset.clp="1";
     const card=h.parentElement;if(!card)return;
-    const key="axiom_clp_"+((h.querySelector("h3")||{}).textContent||"").trim();
+    const key="axiom_clp_"+((h.querySelector("h3")||h.querySelector(".t")||{}).textContent||"").trim();
     if(!h.querySelector(".caret")){
       const c=document.createElement("span");c.className="caret";c.textContent="▾";
       h.appendChild(c);
@@ -1854,6 +1864,49 @@ async function openAudience(cid){
   };
   await draw();
 }
+// Порядок блоков дашборда. Каждый блок — прямой ребёнок #dash-grid с data-blk.
+// Тянем за ⠿ в шапке (draggable включается только на время нажатия на ⠿, иначе
+// перестало бы выделяться и копироваться содержимое). Порядок — в localStorage;
+// блоки, которых нет в сохранённом списке (новые), остаются на своих местах в конце.
+function wireDashOrder(v){
+  const grid=v.querySelector("#dash-grid");if(!grid)return;
+  const KEY="axiom_dash_order";
+  const blocks=()=>[...grid.children].filter(el=>el.dataset.blk);
+  try{
+    const saved=JSON.parse(localStorage.getItem(KEY)||"[]");
+    const byId={};blocks().forEach(b=>byId[b.dataset.blk]=b);
+    const rest=blocks().filter(b=>!saved.includes(b.dataset.blk));
+    saved.forEach(id=>{if(byId[id])grid.appendChild(byId[id]);});
+    rest.forEach(b=>grid.appendChild(b));
+  }catch(e){}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(blocks().map(b=>b.dataset.blk)));}catch(e){}};
+  let dragEl=null;
+  blocks().forEach(b=>{
+    const h=b.querySelector(".dash-chh");
+    if(h&&!h.querySelector(".dash-grip")){
+      const g=document.createElement("span");g.className="dash-grip";g.textContent="⠿";
+      g.title="Потяните, чтобы переставить блок";
+      g.addEventListener("click",e=>e.stopPropagation());     // не сворачивать по клику на ручку
+      g.addEventListener("mousedown",()=>{b.draggable=true;
+        // нажал на ⠿ и отпустил, не потянув, — блок снова обычный (текст выделяется)
+        document.addEventListener("mouseup",()=>{if(!b.classList.contains("dragging"))b.draggable=false;},{once:true});});
+      h.insertBefore(g,h.firstChild);
+    }
+    b.addEventListener("dragstart",e=>{dragEl=b;b.classList.add("dragging");
+      try{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",b.dataset.blk);}catch(_){}} );
+    b.addEventListener("dragend",()=>{b.draggable=false;b.classList.remove("dragging");
+      grid.querySelectorAll(".drop-before").forEach(x=>x.classList.remove("drop-before"));dragEl=null;save();});
+    b.addEventListener("dragover",e=>{if(!dragEl||dragEl===b)return;e.preventDefault();
+      grid.querySelectorAll(".drop-before").forEach(x=>x!==b&&x.classList.remove("drop-before"));
+      b.classList.add("drop-before");});
+    b.addEventListener("dragleave",e=>{if(!b.contains(e.relatedTarget))b.classList.remove("drop-before");});
+    b.addEventListener("drop",e=>{if(!dragEl||dragEl===b)return;e.preventDefault();
+      // кладём перед блоком, на который бросили; если тянули сверху вниз — после него
+      const list=blocks();const down=list.indexOf(dragEl)<list.indexOf(b);
+      grid.insertBefore(dragEl,down?b.nextSibling:b);b.classList.remove("drop-before");});
+  });
+}
+
 // Сводная таблица дашборда: направления заработка (строки) и их цифры, ниже —
 // сообщество «Прогрессивные», риэлторы и партнёры-консультанты. Данные — /api/stats/directions.
 async function loadDashDirections(){
@@ -1943,21 +1996,21 @@ async function viewDashboard(v){
     </header>
     <div class="dstrip"><span class="dpill">⚡ LeadMachine</span><span class="dslogan">«Конвейер работает — <b>клиенты приходят</b>»</span></div>
     ${lsnBanner}
-    <section class="dash-glass dash-hero">
-      <div class="dash-hh"><div class="t">⚙ Конвейер лидов · <span>сырьё → сделка</span></div>
+    <div class="dash-grid" id="dash-grid">
+    <section class="dash-glass dash-hero dash-wide" data-blk="conv">
+      <div class="dash-hh dash-chh"><div class="t">⚙ Конвейер лидов · <span>сырьё → сделка</span></div>
         <button class="dash-run" id="conv-run"><span class="d"></span>Запустить конвейер</button></div>
       <div class="conv" id="conv"><div class="belt"></div><div class="pkg a"></div><div class="pkg b"></div><div class="pkg c"></div>${conv}</div>
     </section>
-    <section class="dash-glass dash-card" id="dash-dir" style="margin-bottom:14px">
+    <section class="dash-glass dash-card dash-wide" id="dash-dir" data-blk="dir">
       <div class="dash-chh"><span class="ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="3" width="16" height="14" rx="2"/><line x1="2" y1="8" x2="18" y2="8"/><line x1="8" y1="8" x2="8" y2="17"/></svg></span><h3>Сводка · на чём зарабатываем</h3><span class="tag">цифры по направлениям</span></div>
       <div id="dash-dir-body" class="sub" style="padding:6px 0">загружаю…</div>
     </section>
-    <div class="dash-grid">
-      <section class="dash-glass dash-card d-sales">
+      <section class="dash-glass dash-card d-sales" data-blk="sales">
         <div class="dash-chh"><span class="ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="9" r="7"/><circle cx="9" cy="9" r="3"/><circle cx="9" cy="9" r="1" fill="currentColor"/></svg></span><h3>Продажи · CRM</h3><span class="tag">${s.total||0} контакт</span></div>
         <div class="dash-tiles">${sales}${tile(s.total||0,"всего контактов","accent","contacts")}</div>
       </section>
-      <section class="dash-glass dash-card d-mkt">
+      <section class="dash-glass dash-card d-mkt" data-blk="mkt">
         <div class="dash-chh"><span class="ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 7l12-4v14l-12-4z"/></svg></span><h3>Маркетинг · Лидген</h3><span class="tag">${m.campaigns_running||0}/${m.campaigns_total||0} кампаний</span></div>
         <div class="dash-tiles">
           ${tile(m.campaigns_running||0,"Кампаний идёт","lime","campaigns")}
@@ -1967,7 +2020,7 @@ async function viewDashboard(v){
           ${tile(m.msg_in||0,"Входящих","","chats")}
         </div>
       </section>
-      <section class="dash-glass dash-card d-res">
+      <section class="dash-glass dash-card d-res" data-blk="res">
         <div class="dash-chh"><span class="ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="1" width="14" height="18" rx="2"/><line x1="3" y1="7" x2="17" y2="7"/><circle cx="7" cy="13" r="1" fill="currentColor"/><circle cx="10" cy="13" r="1" fill="currentColor"/><circle cx="13" cy="13" r="1" fill="currentColor"/></svg></span><h3>Ресурсы</h3><span class="tag">машинный парк</span></div>
         <div class="dash-tiles">
           ${tile(accReady,"Аккаунтов в бою","lime","agents")}
@@ -1978,7 +2031,7 @@ async function viewDashboard(v){
           ${tile(r.ai_agents||0,"ИИ-агентов","","aiagents")}
         </div>
       </section>
-      <section class="dash-glass dash-card d-cal">
+      <section class="dash-glass dash-card d-cal" data-blk="cal">
         <div class="dash-chh"><span class="ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="16" height="14" rx="2"/><line x1="2" y1="8" x2="18" y2="8"/><line x1="6" y1="1" x2="6" y2="5"/><line x1="14" y1="1" x2="14" y2="5"/></svg></span><h3>Задачи · Календарь</h3><span class="tag">расписание</span></div>
         <div class="dash-empty">
           <div class="big">${t.upcoming||0}</div>
@@ -1993,6 +2046,7 @@ async function viewDashboard(v){
     </footer>
   </div>`;
 
+  wireDashOrder(v);  // порядок блоков: сохранённый + перетаскивание за ⠿ (до wireCollapse — ⠿ встаёт первым)
   wireCollapse(v);   // все карточки дашборда — сворачиваемые кликом по шапке
   loadDashDirections();   // сводная таблица по направлениям — отдельным запросом, не держит экран
 

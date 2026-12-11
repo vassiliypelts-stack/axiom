@@ -4483,13 +4483,14 @@ function vcfTabs(){
     <button id="vcf-summary" class="${VCF_TAB==='summary'?'primary':'ghost'}">Сводка</button>
     <button id="vcf-reels" class="${VCF_TAB==='reels'?'primary':'ghost'}">Мои ролики</button>
     <button id="vcf-trends" class="${VCF_TAB==='trends'?'primary':'ghost'}">Тренды доноров</button>
+    <button id="vcf-autodm" class="${VCF_TAB==='autodm'?'primary':'ghost'}">Автоответы</button>
     <button id="vcf-sources" class="${VCF_TAB==='sources'?'primary':'ghost'}">Источники и доноры</button>
     <button id="vcf-create" class="${VCF_TAB==='create'?'primary':'ghost'}">Создание контента</button>
     <button id="vcf-plan" class="${VCF_TAB==='plan'?'primary':'ghost'}">План и публикации</button>
   </div>`;
 }
 function vcfBindTabs(v){
-  [["summary","#vcf-summary"],["reels","#vcf-reels"],["trends","#vcf-trends"],["sources","#vcf-sources"],["create","#vcf-create"],["plan","#vcf-plan"]].forEach(([tab,sel])=>{
+  [["summary","#vcf-summary"],["reels","#vcf-reels"],["trends","#vcf-trends"],["autodm","#vcf-autodm"],["sources","#vcf-sources"],["create","#vcf-create"],["plan","#vcf-plan"]].forEach(([tab,sel])=>{
     const b=v.querySelector(sel);if(b)b.onclick=()=>{VCF_TAB=tab;viewContentVideo(v);};
   });
 }
@@ -4763,10 +4764,12 @@ const ADM_CSS=`<style>
 @media (max-width:700px){.adm-form{grid-template-columns:1fr}}
 @media (prefers-color-scheme:dark){.adm-card,.adm-kpi{background:rgba(30,41,59,.6)}}
 </style>`;
-async function viewContentAutodm(v){
-  v.innerHTML=`<div class="empty">Читаю листы АВТООТВЕТЫ и ДИРЕКТ…</div>`;
+async function viewContentAutodm(v,inVcf){
+  // inVcf: открыт вкладкой «Видео контент завод» (с 11.12.2026), иначе из бокового меню
+  const top=()=>inVcf?vcfTabs():"",bind=()=>{if(inVcf)vcfBindTabs(v);};
+  v.innerHTML=top()+`<div class="empty">Читаю листы АВТООТВЕТЫ и ДИРЕКТ…</div>`;bind();
   let d;try{d=await api("/api/content/autodm");}catch(e){d={error:e.message};}
-  if(d.error){v.innerHTML=`<div class="empty">⚠️ ${esc(d.error)}</div>`;return;}
+  if(d.error){v.innerHTML=top()+`<div class="empty">⚠️ ${esc(d.error)}</div>`;bind();return;}
   const st=d.state||{},rules=d.rules||[],jr=d.journal||[],leads=d.leads||{};
   const sent=rules.reduce((a,r)=>a+r.sent,0),errs=rules.reduce((a,r)=>a+r.errors,0);
   const when=st.last_run?new Date(st.last_run).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—";
@@ -4789,7 +4792,7 @@ async function viewContentAutodm(v){
       <div><button class="ghost" data-admedit="${esc(r.word)}">Править</button></div></div>`;
   const row=j=>`<tr><td>${esc(j["дата"]||"")}</td><td><b>${esc(j["слово"]||"")}</b></td><td>${esc(j["кто"]||"")}</td>
       <td>${esc((NETS[j["площадка"]]||["Instagram"])[0])}</td><td>${esc(j["комментарий"]||"")}</td><td class="${j["итог"]==="директ"||j["итог"]==="ответ под комментарием"?"adm-ok":"adm-err"}">${esc(j["итог"]||"")}</td></tr>`;
-  v.innerHTML=ADM_CSS+`
+  v.innerHTML=top()+ADM_CSS+`
     <div class="res-hero"><div><h2>Автоответы на комментарии</h2>
       <div class="sub">слово в комментарии → директ (Instagram) или ответ под комментарием (YouTube, Threads) → бот → гайд за подписку на канал</div></div></div>
     <section class="dash-glass dash-card car-sec">
@@ -4826,9 +4829,10 @@ async function viewContentAutodm(v){
       ${jr.length?`<table class="adm-tbl"><tr><th>Когда</th><th>Слово</th><th>Кто</th><th>Сеть</th><th>Комментарий</th><th>Итог</th></tr>${jr.map(row).join("")}</table>`
         :`<div class="empty">Ответов пока не было.</div>`}
     </section>`;
+  bind();
   const msg=v.querySelector("#adm-msg"),q=s=>v.querySelector(s);
   const post=async(url,body)=>{try{const r=await api(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-      if(r.error){msg.textContent="⚠️ "+r.error;return;}viewContentAutodm(v);}catch(e){msg.textContent="⚠️ "+e.message;}};
+      if(r.error){msg.textContent="⚠️ "+r.error;return;}viewContentAutodm(v,inVcf);}catch(e){msg.textContent="⚠️ "+e.message;}};
   q("#adm-save").onclick=()=>post("/api/content/autodm",{word:q("#adm-word").value,dm:q("#adm-dm").value,
       link:q("#adm-link").value,public:q("#adm-public").value,note:q("#adm-note").value});
   v.querySelectorAll("[data-admtoggle]").forEach(b=>b.onclick=()=>{b.disabled=true;post("/api/content/autodm/toggle",{word:b.dataset.admtoggle,on:b.dataset.on==="1"});});
@@ -5122,6 +5126,7 @@ async function viewCarouselAccounts(v){
 async function viewContentVideo(v){
   if(VCF_TAB==="reels")return viewContentReels(v);
   if(VCF_TAB==="trends")return viewVideoTrends(v);
+  if(VCF_TAB==="autodm")return viewContentAutodm(v,true);
   if(VCF_TAB==="sources")return viewVideoSources(v);
   if(VCF_TAB==="create")return viewVideoCreate(v);
   if(VCF_TAB==="plan")return viewVideoPlan(v);

@@ -787,6 +787,34 @@ def api_reflection(data: dict = Body(...)) -> JSONResponse:
         return JSONResponse(board(conn, day))
 
 
+# ── Джарвис: итоги дня из Telegram (вход по ключу, см. /jarvis/ в app.py) ─────
+
+@router.get("/jarvis/game/today")
+def jarvis_today() -> JSONResponse:
+    """Коротко для Джарвиса: какой сейчас игровой день, заполнены ли итоги, когда напоминать."""
+    with database.get_conn() as conn:
+        now = _now_local(conn)
+        day = now.strftime("%Y-%m-%d")
+        b = board(conn, day)
+        return JSONResponse({
+            "day": day, "now": now.strftime("%H:%M"),
+            "evening": database.get_setting(conn, "game_tg_evening", "20:30") or "20:30",
+            "reflection": b["reflection"], "points": b["points"], "norm": b["norm"],
+            "closed": b["closed"], "streak": b["streak"],
+            "actions": [{"title": a["title"], "total": a["total"], "target": a["daily_target"]}
+                        for a in b["actions"] if a["daily_target"] or a["total"]],
+            "money": b["money"], "money_goal": b["plan"]["money_goal"],
+        })
+
+
+@router.post("/jarvis/game/reflection")
+def jarvis_reflection(data: dict = Body(...)) -> JSONResponse:
+    r = api_reflection(data)
+    if r.status_code != 200:
+        return r
+    return jarvis_today() if not data.get("day") else JSONResponse({"ok": True, "day": data["day"]})
+
+
 @router.post("/api/game/month")
 def api_month(data: dict = Body(...)) -> JSONResponse:
     month = data.get("month")

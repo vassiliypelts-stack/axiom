@@ -168,6 +168,13 @@ async def _auth_gate(request: Request, call_next):
         if _hmac.compare_digest(request.headers.get("x-axiom-wa", ""), WA_TOKEN):
             return await call_next(request)
         return JSONResponse({"error": "нет доступа"}, status_code=403)
+    # /jarvis/* — Джарвис (agent-bot на этом же сервере) пишет итоги дня в «Игру».
+    # Ключ JARVIS_GAME_TOKEN лежит в .env обоих; пустой ключ — вход закрыт.
+    if path.startswith("/jarvis/"):
+        key = _os_auth.environ.get("JARVIS_GAME_TOKEN", "")
+        if key and _hmac.compare_digest(request.headers.get("x-axiom-jarvis", ""), key):
+            return await call_next(request)
+        return JSONResponse({"error": "нет доступа"}, status_code=403)
     cookie = request.cookies.get(_AUTH_COOKIE, "")
     # Проверка: пароль ИЛИ Telegram-сессия
     pw_ok = _AUTH_PW and _hmac.compare_digest(cookie, _auth_token())

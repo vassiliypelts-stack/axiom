@@ -1111,7 +1111,6 @@ const NAV_GROUPS=[
     {id:"content-ideas",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 2a5.5 5.5 0 00-3 10.1V14h6v-1.9A5.5 5.5 0 0010 2z"/><path d="M8 17h4"/></svg>',label:"Идеи"},
     {id:"content-text",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="2" width="14" height="16" rx="1.5"/><line x1="6" y1="6" x2="14" y2="6"/><line x1="6" y1="9.5" x2="14" y2="9.5"/><line x1="6" y1="13" x2="11" y2="13"/></svg>',label:"Текстовой контент завод"},
     {id:"content-video",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="12" height="12" rx="1.5"/><path d="M14 8l4-2.5v9L14 12"/></svg>',label:"Видео контент завод"},
-    {id:"content-reels",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17V9M8 17V5M13 17v-6M18 17V3"/></svg>',label:"Мои ролики"},
     {id:"content-carousel",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="3" width="10" height="13" rx="1.5"/><path d="M2 5v9M18 5v9"/><circle cx="8.5" cy="18" r=".8" fill="currentColor"/><circle cx="11.5" cy="18" r=".8" fill="currentColor"/></svg>',label:"Карусели контент завод"},
     {id:"content-stories",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="8" height="16" rx="2"/><circle cx="10" cy="10" r="7.5" stroke-dasharray="3 2.5"/></svg>',label:"Сторис контент завод"},
     {id:"content-autodm",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9H8l-4 3v-3H3z"/><path d="M7 8.5h6M11 6.5l2 2-2 2"/></svg>',label:"Автоответы на комментарии"},
@@ -4482,6 +4481,7 @@ let VCF_TAB="summary";
 function vcfTabs(){
   return `<div class="ttoolbar" style="margin-bottom:14px">
     <button id="vcf-summary" class="${VCF_TAB==='summary'?'primary':'ghost'}">Сводка</button>
+    <button id="vcf-reels" class="${VCF_TAB==='reels'?'primary':'ghost'}">Мои ролики</button>
     <button id="vcf-trends" class="${VCF_TAB==='trends'?'primary':'ghost'}">Тренды доноров</button>
     <button id="vcf-sources" class="${VCF_TAB==='sources'?'primary':'ghost'}">Источники и доноры</button>
     <button id="vcf-create" class="${VCF_TAB==='create'?'primary':'ghost'}">Создание контента</button>
@@ -4489,7 +4489,7 @@ function vcfTabs(){
   </div>`;
 }
 function vcfBindTabs(v){
-  [["summary","#vcf-summary"],["trends","#vcf-trends"],["sources","#vcf-sources"],["create","#vcf-create"],["plan","#vcf-plan"]].forEach(([tab,sel])=>{
+  [["summary","#vcf-summary"],["reels","#vcf-reels"],["trends","#vcf-trends"],["sources","#vcf-sources"],["create","#vcf-create"],["plan","#vcf-plan"]].forEach(([tab,sel])=>{
     const b=v.querySelector(sel);if(b)b.onclick=()=>{VCF_TAB=tab;viewContentVideo(v);};
   });
 }
@@ -4874,7 +4874,7 @@ async function viewContentStories(v){
     </section>`;
   v.querySelectorAll("[data-std]").forEach(b=>b.onclick=()=>{ST_DAYS=+b.dataset.std;try{localStorage.setItem("axiom_stories_days",ST_DAYS);}catch(e){}viewContentStories(v);});
 }
-// ---------------------------------------------------- мои ролики
+// ---------------------------------------------------- мои ролики (вкладка «Видео контент завод»)
 // Лист РОЛИКИ пишет autopost/videos.py контент-завода раз в сутки (06:00 МСК):
 // строка = ролик на площадке, охват + воронка кодового слова до гайда.
 // Заявки и люди — лист ЗАЯВКИ. Здесь витрина и одна кнопка «Обновить Reels».
@@ -4884,9 +4884,9 @@ const RL_SRC={yt:"YouTube",ig:"Reels",th:"Threads","прямой":"прямой"
 let RL_DATA=null;
 async function viewContentReels(v,cached){
   if(!cached||!RL_DATA){
-    v.innerHTML=`<div class="empty">Читаю лист РОЛИКИ…</div>`;
+    v.innerHTML=vcfTabs()+`<div class="empty">Читаю лист РОЛИКИ…</div>`;vcfBindTabs(v);
     let d;try{d=await api("/api/content/videos/summary");}catch(e){d={error:e.message};}
-    if(d.error){v.innerHTML=`<div class="empty">⚠️ ${esc(d.error)}</div>`;return;}
+    if(d.error){v.innerHTML=vcfTabs()+`<div class="empty">⚠️ ${esc(d.error)}</div>`;vcfBindTabs(v);return;}
     RL_DATA=d;
   }
   const d=RL_DATA,inP=x=>!RL_F.days||carAge(x.date)<=RL_F.days;
@@ -4903,7 +4903,7 @@ async function viewContentReels(v,cached){
   const best=[...list].sort((a,b)=>b["гайд"]-a["гайд"]||b["просмотры"]-a["просмотры"])[0];
   const chip=(g,val,l)=>`<button class="cf-chip${RL_F[g]===val?" on":""}" data-rlg="${g}" data-rlv="${esc(String(val))}">${l}</button>`;
   const n=x=>x?carNum(x):`<span class="sub">—</span>`;
-  v.innerHTML=`
+  v.innerHTML=vcfTabs()+`
     <section class="dash-glass tr-filters">
       <div class="tr-fg"><span>Период</span>${chip("days",7,"7 дн")}${chip("days",30,"30 дн")}${chip("days",90,"90 дн")}${chip("days",0,"всё время")}</div>
       <div class="tr-fg"><span>Площадка</span>${chip("net","all","все")}${Object.entries(RL_NET).map(([k,l])=>chip("net",k,l)).join("")}</div>
@@ -4942,6 +4942,7 @@ async function viewContentReels(v,cached){
       «В директ» — ответы автоответа с 11.12.2026 (лист ДИРЕКТ и монитор Upload-Post), раньше Upload-Post историю не хранил.
       Бот видит слово и сеть (метка start=слово_ig/yt/th), но не конкретный ролик: бот, подписка и гайд записаны самому свежему ролику с этим словом в этой сети.
       Тестовый аккаунт @neiro_0001 не считается.</div></section>`;
+  vcfBindTabs(v);
   v.querySelectorAll("[data-rlg]").forEach(b=>b.onclick=()=>{const g=b.dataset.rlg;let val=b.dataset.rlv;
     if(g==="days")val=+val;if(g==="words")val=val==="true";RL_F[g]=val;try{localStorage.setItem("axiom_reels_filters",JSON.stringify(RL_F));}catch(e){}viewContentReels(v,true);});
   const ig=v.querySelector("#rl-ig");if(ig)ig.onclick=async()=>{ig.disabled=true;const m=v.querySelector("#rl-msg");
@@ -5119,6 +5120,7 @@ async function viewCarouselAccounts(v){
 }
 
 async function viewContentVideo(v){
+  if(VCF_TAB==="reels")return viewContentReels(v);
   if(VCF_TAB==="trends")return viewVideoTrends(v);
   if(VCF_TAB==="sources")return viewVideoSources(v);
   if(VCF_TAB==="create")return viewVideoCreate(v);

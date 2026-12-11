@@ -1111,8 +1111,10 @@ const NAV_GROUPS=[
     {id:"content-ideas",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 2a5.5 5.5 0 00-3 10.1V14h6v-1.9A5.5 5.5 0 0010 2z"/><path d="M8 17h4"/></svg>',label:"Идеи"},
     {id:"content-text",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="2" width="14" height="16" rx="1.5"/><line x1="6" y1="6" x2="14" y2="6"/><line x1="6" y1="9.5" x2="14" y2="9.5"/><line x1="6" y1="13" x2="11" y2="13"/></svg>',label:"Текстовой контент завод"},
     {id:"content-video",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="12" height="12" rx="1.5"/><path d="M14 8l4-2.5v9L14 12"/></svg>',label:"Видео контент завод"},
+    {id:"content-reels",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17V9M8 17V5M13 17v-6M18 17V3"/></svg>',label:"Мои ролики"},
     {id:"content-carousel",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="3" width="10" height="13" rx="1.5"/><path d="M2 5v9M18 5v9"/><circle cx="8.5" cy="18" r=".8" fill="currentColor"/><circle cx="11.5" cy="18" r=".8" fill="currentColor"/></svg>',label:"Карусели контент завод"},
     {id:"content-stories",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="8" height="16" rx="2"/><circle cx="10" cy="10" r="7.5" stroke-dasharray="3 2.5"/></svg>',label:"Сторис контент завод"},
+    {id:"content-autodm",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9H8l-4 3v-3H3z"/><path d="M7 8.5h6M11 6.5l2 2-2 2"/></svg>',label:"Автоответы на комментарии"},
   ]},
   {title:"Ресурсы",collapsible:true,items:[
     {id:"chatcat",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 5l3 3M12 8l3 3M9 11l3 3M6 14l3 3"/><path d="M3 17a14 14 0 0114-14"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>',label:"Чаты (каталог)"},
@@ -4739,6 +4741,102 @@ async function viewContentResources(v){
       catch(e){b.textContent="Не вышло";}setTimeout(()=>b.textContent="Копировать",1500);});
   v.querySelectorAll("[data-resdel]").forEach(b=>b.onclick=()=>{b.disabled=true;post("/api/content/resources/remove",{url:b.dataset.resdel});});
 }
+// ---------------------------------------------------- автоответы на комментарии
+// Своя замена ChatPlace. Слово в комментарии под Reels → директ со ссылкой на бота →
+// гайд за подписку. Правила — лист АВТООТВЕТЫ, журнал — лист ДИРЕКТ; отвечает
+// контент-завод (autopost/ig_autodm.py, таймер kontent-igdm каждые 2 минуты).
+const ADM_CSS=`<style>
+.adm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:10px}
+.adm-card{border-radius:14px;padding:14px;background:rgba(255,255,255,.7);display:flex;flex-direction:column;gap:8px}
+.adm-card.off{opacity:.55}
+.adm-word{font-weight:800;font-size:20px;letter-spacing:.5px}
+.adm-dm{font-size:13px;white-space:pre-wrap;opacity:.85}
+.adm-meta{font-size:12px;opacity:.7;word-break:break-all}
+.adm-kpis{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.adm-kpi{border-radius:12px;padding:10px 14px;background:rgba(255,255,255,.7);min-width:120px}
+.adm-kpi b{display:block;font-size:22px}
+.adm-err{color:#b91c1c}.adm-ok{color:#15803d}
+.adm-tbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.adm-tbl td,.adm-tbl th{padding:6px 8px;border-bottom:1px solid rgba(100,116,139,.2);text-align:left;vertical-align:top}
+.adm-form{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:8px}
+.adm-form textarea{grid-column:1/-1;min-height:80px}
+@media (max-width:700px){.adm-form{grid-template-columns:1fr}}
+@media (prefers-color-scheme:dark){.adm-card,.adm-kpi{background:rgba(30,41,59,.6)}}
+</style>`;
+async function viewContentAutodm(v){
+  v.innerHTML=`<div class="empty">Читаю листы АВТООТВЕТЫ и ДИРЕКТ…</div>`;
+  let d;try{d=await api("/api/content/autodm");}catch(e){d={error:e.message};}
+  if(d.error){v.innerHTML=`<div class="empty">⚠️ ${esc(d.error)}</div>`;return;}
+  const st=d.state||{},rules=d.rules||[],jr=d.journal||[],leads=d.leads||{};
+  const sent=rules.reduce((a,r)=>a+r.sent,0),errs=rules.reduce((a,r)=>a+r.errors,0);
+  const when=st.last_run?new Date(st.last_run).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—";
+  const NETS={instagram:["Instagram","директ"],youtube:["YouTube","ответ под комментарием"],threads:["Threads","ответ под комментарием"]};
+  const pl=st.platforms||{};
+  const status=Object.keys(NETS).map(k=>{const p=pl[k]||{};const how=NETS[k][1];
+    const s=!p.connected?`<span class="sub">не подключено</span>`:p.last_error?`<span class="adm-err">⚠️ ${esc(p.last_error)}</span>`:`<span class="adm-ok">✅ работает</span>`;
+    return `<div style="margin-top:4px"><b>${NETS[k][0]}</b> <span class="sub">(${how})</span>: ${s}</div>`;}).join("");
+  const watched=(st.watched||[]).map(w=>`<tr><td>${esc(w.date||"")}</td><td>${esc((NETS[w.platform]||[w.platform||"Instagram"])[0])}</td><td><b>${esc(w.word)}</b></td><td>${w.comments}</td>
+      <td><button class="ghost" data-admopen="${esc(w.url)}">Открыть</button></td></tr>`).join("");
+  const card=r=>`<div class="adm-card${r.on?"":" off"}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span class="adm-word">${esc(r.word)}</span>
+        <button class="${r.on?"ghost":"primary"}" data-admtoggle="${esc(r.word)}" data-on="${r.on?0:1}">${r.on?"Выключить":"Включить"}</button></div>
+      <div class="adm-dm">${esc(r.dm||"")}</div>
+      ${r.link?`<div class="adm-meta">🔗 ${esc(r.link)}</div>`:""}
+      ${r.public?`<div class="adm-meta">💬 под комментарием: ${esc(r.public)}</div>`:""}
+      ${r.note?`<div class="adm-meta">📝 ${esc(r.note)}</div>`:""}
+      <div class="adm-meta">ответов ушло: <b>${r.sent}</b>${r.errors?` · ошибок: <b class="adm-err">${r.errors}</b>`:""}</div>
+      <div><button class="ghost" data-admedit="${esc(r.word)}">Править</button></div></div>`;
+  const row=j=>`<tr><td>${esc(j["дата"]||"")}</td><td><b>${esc(j["слово"]||"")}</b></td><td>${esc(j["кто"]||"")}</td>
+      <td>${esc((NETS[j["площадка"]]||["Instagram"])[0])}</td><td>${esc(j["комментарий"]||"")}</td><td class="${j["итог"]==="директ"||j["итог"]==="ответ под комментарием"?"adm-ok":"adm-err"}">${esc(j["итог"]||"")}</td></tr>`;
+  v.innerHTML=ADM_CSS+`
+    <div class="res-hero"><div><h2>Автоответы на комментарии</h2>
+      <div class="sub">слово в комментарии → директ (Instagram) или ответ под комментарием (YouTube, Threads) → бот → гайд за подписку на канал</div></div></div>
+    <section class="dash-glass dash-card car-sec">
+      <div class="dash-chh"><h3>Состояние</h3><span class="sub">проверка комментариев каждые 2 минуты · последняя ${esc(when)}</span></div>
+      <div style="margin-top:6px">${status}</div>
+      ${st.last_error&&!Object.values(pl).some(p=>p.connected)?`<div class="adm-err" style="margin-top:4px">${esc(st.last_error)}</div>`:""}
+      <div class="adm-kpis">
+        <div class="adm-kpi"><b>${sent}</b>ответов ушло</div>
+        <div class="adm-kpi"><b>${errs}</b>ошибок</div>
+        <div class="adm-kpi"><b>${leads.ig||0}</b>пришли в бота из директа Instagram</div>
+        <div class="adm-kpi"><b>${leads.yt||0}</b>из YouTube</div>
+        <div class="adm-kpi"><b>${leads.th||0}</b>из Threads</div>
+        <div class="adm-kpi"><b>${leads.bio||0}</b>из шапки Instagram</div></div>
+      ${watched?`<table class="adm-tbl"><tr><th>Ролик от</th><th>Сеть</th><th>Слово</th><th>Комментариев</th><th></th></tr>${watched}</table>`
+        :`<div class="sub" style="margin-top:8px">Роликов со словом пока нет. Слово подхватывается из подписи: «Напиши в комментариях ДЖАРВИС».</div>`}
+    </section>
+    <section class="dash-glass dash-card car-sec">
+      <div class="dash-chh"><h3>Кодовые слова</h3><span class="sub">${rules.length} правил</span></div>
+      ${rules.length?`<div class="adm-grid">${rules.map(card).join("")}</div>`:`<div class="empty">Правил пока нет. Добавьте первое ниже.</div>`}
+    </section>
+    <section class="dash-glass dash-card car-sec">
+      <div class="dash-chh"><h3 id="adm-ftitle">Добавить слово</h3><span class="sub">то же слово ещё раз — обновит правило</span></div>
+      <div class="adm-form">
+        <input id="adm-word" placeholder="СЛОВО, например ДЖАРВИС">
+        <input id="adm-link" placeholder="Ссылка на бота, например https://t.me/iiproryvbot?start=jarvis (метка сети _ig/_yt/_th добавится сама)">
+        <textarea id="adm-dm" placeholder="Текст: что человек получит. В YouTube и Threads под комментарием уйдёт первая строка и ссылка"></textarea>
+        <input id="adm-public" placeholder="Instagram: ответ под комментарием, например «Отправил в директ 📩»">
+        <input id="adm-note" placeholder="Заметка (необязательно)">
+      </div>
+      <div style="margin-top:8px"><button class="primary" id="adm-save">Сохранить</button> <span class="sub" id="adm-msg"></span></div>
+    </section>
+    <section class="dash-glass dash-card car-sec">
+      <div class="dash-chh"><h3>Журнал</h3><span class="sub">последние ${jr.length}</span></div>
+      ${jr.length?`<table class="adm-tbl"><tr><th>Когда</th><th>Слово</th><th>Кто</th><th>Сеть</th><th>Комментарий</th><th>Итог</th></tr>${jr.map(row).join("")}</table>`
+        :`<div class="empty">Ответов пока не было.</div>`}
+    </section>`;
+  const msg=v.querySelector("#adm-msg"),q=s=>v.querySelector(s);
+  const post=async(url,body)=>{try{const r=await api(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      if(r.error){msg.textContent="⚠️ "+r.error;return;}viewContentAutodm(v);}catch(e){msg.textContent="⚠️ "+e.message;}};
+  q("#adm-save").onclick=()=>post("/api/content/autodm",{word:q("#adm-word").value,dm:q("#adm-dm").value,
+      link:q("#adm-link").value,public:q("#adm-public").value,note:q("#adm-note").value});
+  v.querySelectorAll("[data-admtoggle]").forEach(b=>b.onclick=()=>{b.disabled=true;post("/api/content/autodm/toggle",{word:b.dataset.admtoggle,on:b.dataset.on==="1"});});
+  v.querySelectorAll("[data-admedit]").forEach(b=>b.onclick=()=>{const r=rules.find(x=>x.word===b.dataset.admedit);if(!r)return;
+      q("#adm-word").value=r.word;q("#adm-dm").value=r.dm;q("#adm-link").value=r.link;q("#adm-public").value=r.public;q("#adm-note").value=r.note;
+      q("#adm-ftitle").textContent="Править "+r.word;q("#adm-word").scrollIntoView({behavior:"smooth",block:"center"});});
+  v.querySelectorAll("[data-admopen]").forEach(b=>b.onclick=()=>window.open(b.dataset.admopen,"_blank","noopener"));
+}
 // ---------------------------------------------------- сторис контент завод
 // Лист СТОРИС: строку пишет пульт @vassiliycontent_bot по кнопке «Отправить»,
 // просмотры и реакции дописывает autopost/stories.py каждые 2 часа первые
@@ -4775,6 +4873,79 @@ async function viewContentStories(v){
       </tbody></table></div>`:`<div class="empty">${d.stories.length?"За этот период сторис нет.":"Сторис ещё не было. Их отправляют из бота @vassiliycontent_bot кнопкой «📱 Сторис»."}</div>`}
     </section>`;
   v.querySelectorAll("[data-std]").forEach(b=>b.onclick=()=>{ST_DAYS=+b.dataset.std;try{localStorage.setItem("axiom_stories_days",ST_DAYS);}catch(e){}viewContentStories(v);});
+}
+// ---------------------------------------------------- мои ролики
+// Лист РОЛИКИ пишет autopost/videos.py контент-завода раз в сутки (06:00 МСК):
+// строка = ролик на площадке, охват + воронка кодового слова до гайда.
+// Заявки и люди — лист ЗАЯВКИ. Здесь витрина и одна кнопка «Обновить Reels».
+const RL_F=(()=>{const d={days:30,net:"all",words:false};try{return Object.assign(d,JSON.parse(localStorage.getItem("axiom_reels_filters")||"{}"));}catch(e){return d;}})();
+const RL_NET={youtube:"YouTube",instagram:"Reels",threads:"Threads"};
+const RL_SRC={yt:"YouTube",ig:"Reels",th:"Threads","прямой":"прямой"};
+let RL_DATA=null;
+async function viewContentReels(v,cached){
+  if(!cached||!RL_DATA){
+    v.innerHTML=`<div class="empty">Читаю лист РОЛИКИ…</div>`;
+    let d;try{d=await api("/api/content/videos/summary");}catch(e){d={error:e.message};}
+    if(d.error){v.innerHTML=`<div class="empty">⚠️ ${esc(d.error)}</div>`;return;}
+    RL_DATA=d;
+  }
+  const d=RL_DATA,inP=x=>!RL_F.days||carAge(x.date)<=RL_F.days;
+  const list=d.videos.filter(x=>inP(x)&&(RL_F.net==="all"||x.platform===RL_F.net)&&(!RL_F.words||x.word));
+  const sum=(k,a=list)=>a.reduce((s,x)=>s+(x[k]||0),0);
+  const leads=d.leads.filter(inP),guides=leads.filter(l=>l.word||/гайд/i.test(l.status));
+  const deals=leads.filter(l=>l.status&&!/^гайд$/i.test(l.status.trim()));
+  const pct=(a,b)=>{if(!b)return "—";const x=a/b*100;return (x&&x<1?x.toFixed(2):String(Math.round(x*10)/10)).replace(".",",")+"%";};
+  const views=sum("просмотры"),asked=sum("со словом"),bot=sum("в бота"),subs=sum("подписались"),got=sum("гайд");
+  const steps=[["просмотров",views],["комментариев",sum("комменты")],["написали слово",asked],["в директ",sum("в директ")],["зашли в бота",bot],["подписались",subs],["забрали гайд",got],["заявок",deals.length]];
+  const words={};list.filter(x=>x.word).forEach(x=>{const w=words[x.word]=words[x.word]||{n:0,views:0,asked:0,dm:0,bot:0,got:0,nets:{}};
+    w.n++;w.views+=x["просмотры"];w.asked+=x["со словом"];w.dm+=x["в директ"];w.bot+=x["в бота"];w.got+=x["гайд"];w.nets[x.platform]=(w.nets[x.platform]||0)+x["просмотры"];});
+  const nets=Object.keys(RL_NET).map(k=>{const a=list.filter(x=>x.platform===k);return [RL_NET[k],a.length,sum("просмотры",a),sum("гайд",a)];}).filter(x=>x[1]);
+  const best=[...list].sort((a,b)=>b["гайд"]-a["гайд"]||b["просмотры"]-a["просмотры"])[0];
+  const chip=(g,val,l)=>`<button class="cf-chip${RL_F[g]===val?" on":""}" data-rlg="${g}" data-rlv="${esc(String(val))}">${l}</button>`;
+  const n=x=>x?carNum(x):`<span class="sub">—</span>`;
+  v.innerHTML=`
+    <section class="dash-glass tr-filters">
+      <div class="tr-fg"><span>Период</span>${chip("days",7,"7 дн")}${chip("days",30,"30 дн")}${chip("days",90,"90 дн")}${chip("days",0,"всё время")}</div>
+      <div class="tr-fg"><span>Площадка</span>${chip("net","all","все")}${Object.entries(RL_NET).map(([k,l])=>chip("net",k,l)).join("")}</div>
+      <div class="tr-fg"><span>Ролики</span>${chip("words",false,"все")}${chip("words",true,"с кодовым словом")}</div>
+      <div class="tr-fg"><button class="ghost" id="rl-ig" title="Apify, около $0.03 за раз">↻ Обновить Reels</button><span class="sub" id="rl-msg"></span></div>
+    </section>
+    <section class="dash-glass dash-card car-sec">
+      <div class="dash-chh"><h3>Сводка</h3><span class="sub">обновлено ${esc(d.updated||"—")} UTC · YouTube и Threads каждый день, Reels по кнопке</span></div>
+      <div class="dash-tiles">
+        ${cfTile(list.length,"роликов")}${cfTile(carNum(views),"просмотров","accent")}${cfTile(carNum(sum("лайки")),"лайков")}
+        ${cfTile(carNum(sum("комменты")),"комментариев")}${cfTile(carNum(asked),"написали слово")}${cfTile(carNum(bot),"зашли в бота")}
+        ${cfTile(carNum(got),"забрали гайд","accent")}${cfTile(deals.length,"заявок")}
+      </div>
+      <div class="sub" style="margin-top:10px">Воронка: ${steps.filter(([l,x])=>x||l!=="в директ").map(([l,x],i,a)=>`<b>${carNum(x)}</b> ${l}${i&&a[i-1][1]?` <span class="sub">(${pct(x,a[i-1][1])})</span>`:""}`).join(" → ")}</div>
+      <div class="sub" style="margin-top:4px">Из просмотра в гайд: <b>${pct(got,views)}</b> · из слова в гайд: <b>${pct(got,asked)}</b></div>
+      ${best&&(best["гайд"]||best["просмотры"])?`<div class="cf-best">🏆 Лучший: «${esc(best.title.slice(0,90))}» · ${RL_NET[best.platform]||best.platform} · ${carNum(best["просмотры"])} просмотров${best["гайд"]?` · ${best["гайд"]} гайдов`:""}</div>`:""}
+      ${nets.length?`<div class="sub" style="margin-top:8px">По площадкам: ${nets.map(([l,c,vv,g])=>`${l} · ${c} роликов, ${carNum(vv)} просм.${g?`, ${g} гайдов`:""}`).join(" &nbsp;|&nbsp; ")}</div>`:""}
+    </section>
+    <section class="dash-glass dash-card car-sec"><div class="dash-chh"><h3>Кодовые слова</h3><span class="sub">что раздали и кому зашло</span></div>
+      ${Object.keys(words).length?`<div style="overflow-x:auto"><table class="cf-table"><thead><tr><th>Слово</th><th>Роликов</th><th>Просмотры</th><th>Написали слово</th><th>В директ</th><th>В бота</th><th>Гайд</th><th>Из просмотра в гайд</th></tr></thead><tbody>
+        ${Object.entries(words).sort((a,b)=>b[1].got-a[1].got||b[1].views-a[1].views).map(([w,x])=>`<tr><td><b>${esc(w)}</b></td><td>${x.n}</td><td>${carNum(x.views)}<div class="sub">${Object.entries(x.nets).map(([k,vv])=>`${RL_NET[k]} ${carNum(vv)}`).join(" · ")}</div></td><td>${n(x.asked)}</td><td>${n(x.dm)}</td><td>${n(x.bot)}</td><td><b>${n(x.got)}</b></td><td>${pct(x.got,x.views)}</td></tr>`).join("")}
+      </tbody></table></div>`:`<div class="empty">За этот период роликов с кодовым словом нет.</div>`}
+    </section>
+    <section class="dash-glass dash-card car-sec"><div class="dash-chh"><h3>Все ролики</h3><span class="sub">${list.length} шт.</span></div>
+      ${list.length?`<div style="overflow-x:auto"><table class="cf-table"><thead><tr><th>Дата</th><th>Где</th><th>Ролик</th><th>Слово</th><th>Просм.</th><th>Лайки</th><th>Комм.</th><th>Слово в комм.</th><th>Директ</th><th>Бот</th><th>Подписка</th><th>Гайд</th></tr></thead><tbody>
+        ${list.map(x=>`<tr><td class="sub">${esc(x.date.slice(0,10))}</td><td>${RL_NET[x.platform]||esc(x.platform)}</td><td><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title.slice(0,70)||"без подписи")}</a></td><td>${esc(x.word||"—")}</td><td><b>${carNum(x["просмотры"])}</b></td><td>${n(x["лайки"])}</td><td>${n(x["комменты"])}</td><td>${n(x["со словом"])}</td><td>${n(x["в директ"])}</td><td>${x.funnel?n(x["в бота"]):`<span class="sub">—</span>`}</td><td>${x.funnel?n(x["подписались"]):`<span class="sub">—</span>`}</td><td>${x.funnel?`<b>${n(x["гайд"])}</b>`:`<span class="sub">—</span>`}</td></tr>`).join("")}
+      </tbody></table></div>`:`<div class="empty">${d.videos.length?"За этот период роликов нет.":"Лист РОЛИКИ пуст: его заполняет autopost/videos.py раз в сутки."}</div>`}
+    </section>
+    <section class="dash-glass dash-card car-sec"><div class="dash-chh"><h3>Люди</h3><span class="sub">кто забрал гайд и докуда дошёл · лист ЗАЯВКИ</span></div>
+      ${leads.length?`<div style="overflow-x:auto"><table class="cf-table"><thead><tr><th>Дата</th><th>Имя</th><th>Ник</th><th>Слово</th><th>Откуда</th><th>Шаг</th><th>Статус</th></tr></thead><tbody>
+        ${[...leads].reverse().map(l=>`<tr><td class="sub">${esc(l.date)}</td><td>${esc(l.name)}</td><td>${l.nick?`<a href="https://t.me/${esc(l.nick.replace(/^@/,""))}" target="_blank" rel="noopener">${esc(l.nick)}</a>`:"—"}</td><td>${esc(l.word||"—")}</td><td>${esc(RL_SRC[l.source]||l.source||"—")}</td><td class="sub">${esc(l.step)}</td><td>${esc(l.status||"—")}</td></tr>`).join("")}
+      </tbody></table></div>`:`<div class="empty">За этот период никто не забрал гайд.</div>`}
+    </section>
+    <section class="dash-glass dash-card car-sec"><div class="sub">
+      Как считается. «Написали слово» — комментарии с кодовым словом, «интересно», «хочу», «+»; у Reels видны только последние ~12 комментариев, поэтому там цифра снизу.
+      «В директ» — ответы автоответа с 11.12.2026 (лист ДИРЕКТ и монитор Upload-Post), раньше Upload-Post историю не хранил.
+      Бот видит слово и сеть (метка start=слово_ig/yt/th), но не конкретный ролик: бот, подписка и гайд записаны самому свежему ролику с этим словом в этой сети.
+      Тестовый аккаунт @neiro_0001 не считается.</div></section>`;
+  v.querySelectorAll("[data-rlg]").forEach(b=>b.onclick=()=>{const g=b.dataset.rlg;let val=b.dataset.rlv;
+    if(g==="days")val=+val;if(g==="words")val=val==="true";RL_F[g]=val;try{localStorage.setItem("axiom_reels_filters",JSON.stringify(RL_F));}catch(e){}viewContentReels(v,true);});
+  const ig=v.querySelector("#rl-ig");if(ig)ig.onclick=async()=>{ig.disabled=true;const m=v.querySelector("#rl-msg");
+    try{const r=await api("/api/content/videos/refresh-ig",{method:"POST"});m.textContent=r.error?"⚠️ "+r.error:r.message+". Обновите страницу.";}catch(e){m.textContent="⚠️ "+e.message;}};
 }
 // ---------------------------------------------------- карусели контент завод
 // Свои аккаунты Instagram и карусели доноров. Данные готовит контент-завод:
@@ -11827,7 +11998,7 @@ async function actFeed(c,force){
   box.querySelectorAll(".act-fi .a").forEach(el=>el.onclick=()=>actSelect(+el.dataset.id));
 }
 
-const VIEWS={activity:viewActivity,inviting:viewInviting,dashboard:viewDashboard,projects:viewProjects,agents:viewAgents,orgchart:viewOrgChart,calendar:viewCalendar,businessmap:viewBusinessMap,leads:viewLeads,deals:viewDeals,companies:viewCompanies,contacts:viewContacts,campaigns:viewCampaigns,parser:viewParser,chatcat:viewChatCatalog,hits:viewLeadHits,proxy:viewProxy,chats:viewChats,dossier:viewDossier,connectors:viewConnectors,lifecycle:viewLifecycle,"content-text":viewContentText,"content-video":viewContentVideo,"content-carousel":viewContentCarousel,"content-stories":viewContentStories,"content-resources":viewContentResources,"content-ideas":viewContentIdeas};
+const VIEWS={activity:viewActivity,inviting:viewInviting,dashboard:viewDashboard,projects:viewProjects,agents:viewAgents,orgchart:viewOrgChart,calendar:viewCalendar,businessmap:viewBusinessMap,leads:viewLeads,deals:viewDeals,companies:viewCompanies,contacts:viewContacts,campaigns:viewCampaigns,parser:viewParser,chatcat:viewChatCatalog,hits:viewLeadHits,proxy:viewProxy,chats:viewChats,dossier:viewDossier,connectors:viewConnectors,lifecycle:viewLifecycle,"content-text":viewContentText,"content-video":viewContentVideo,"content-carousel":viewContentCarousel,"content-stories":viewContentStories,"content-reels":viewContentReels,"content-resources":viewContentResources,"content-ideas":viewContentIdeas,"content-autodm":viewContentAutodm};
 // #aiagents → редирект на «Структуру» (раздел слит), чтобы старые ссылки/закладки не падали.
 if(location.hash==="#aiagents")location.hash="orgchart";
 

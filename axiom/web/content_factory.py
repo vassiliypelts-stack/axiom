@@ -36,6 +36,8 @@ from integrations import content_carousels
 from integrations import content_stories
 from integrations import content_resources
 from integrations import content_ideas
+from integrations import content_autodm
+from integrations import content_videos
 from agent import llm
 
 router = APIRouter()
@@ -187,6 +189,39 @@ def content_resources_remove(body: dict = Body(...)) -> JSONResponse:
         return _fail(e, 502)
 
 
+# ---------- Автоответы Instagram: листы АВТООТВЕТЫ и ДИРЕКТ (слово → директ → бот) ----------
+
+@router.get("/api/content/autodm")
+def content_autodm_summary() -> JSONResponse:
+    try:
+        return JSONResponse(content_autodm.summary())
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+@router.post("/api/content/autodm")
+def content_autodm_save(body: dict = Body(...)) -> JSONResponse:
+    try:
+        content_autodm.save(str(body.get("word", "")), str(body.get("dm", "")), str(body.get("link", "")),
+                            str(body.get("public", "")), str(body.get("note", "")))
+        return JSONResponse(content_autodm.summary())
+    except ValueError as e:
+        return _fail(e)
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+@router.post("/api/content/autodm/toggle")
+def content_autodm_toggle(body: dict = Body(...)) -> JSONResponse:
+    try:
+        content_autodm.toggle(str(body.get("word", "")), bool(body.get("on")))
+        return JSONResponse(content_autodm.summary())
+    except ValueError as e:
+        return _fail(e)
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
 # ---------- Идеи: лист ИДЕИ (ссылки из пульта, очередь на производство) ----------
 
 @router.get("/api/content/ideas")
@@ -225,6 +260,24 @@ def content_ideas_donor(body: dict = Body(...)) -> JSONResponse:
 def content_stories_summary() -> JSONResponse:
     try:
         return JSONResponse(content_stories.summary())
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+# ---------- Мои ролики: лист РОЛИКИ (autopost/videos.py) + ЗАЯВКИ ----------
+
+@router.get("/api/content/videos/summary")
+def content_videos_summary() -> JSONResponse:
+    try:
+        return JSONResponse(content_videos.summary())
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+@router.post("/api/content/videos/refresh-ig")
+def content_videos_refresh_ig() -> JSONResponse:
+    try:
+        return JSONResponse({"ok": True, "message": content_videos.refresh_instagram()})
     except Exception as e:  # noqa: BLE001
         return _fail(e, 502)
 

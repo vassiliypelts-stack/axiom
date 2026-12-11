@@ -353,6 +353,8 @@ _DIRECTIONS = [
      "match": ["гпкооп", "кооп"], "won": "сделок"},
     {"key": "krym", "title": "ГГКрым", "what": "усадьба в Крыму",
      "match": ["ггкрым", "крым"], "won": "сделок"},
+    {"key": "net", "title": "Нетворк (партнёры)", "what": "консультанты, тренеры, риэлторы — партнёрства",
+     "match": ["нетворк", "партн"], "won": "партнёров"},
 ]
 _REPLIED = ("in_dialog", "meeting_set", "met", "won")   # «сказал интересно» и дальше
 _MEETING = ("meeting_set", "met", "won")
@@ -382,7 +384,8 @@ def stats_directions() -> JSONResponse:
     воронки/сегмента за сегодня / 7 / 30 дней (время в базе — UTC)."""
     periods = {"day": "-1 day", "week": "-7 days", "month": "-30 days"}
     with database.get_conn() as conn:
-        pipes = conn.execute("SELECT id, name FROM pipelines").fetchall()
+        pipes = conn.execute(f"SELECT id, name FROM pipelines ORDER BY {database.PIPELINE_ORDER}").fetchall()
+        prank = {p["id"]: i for i, p in enumerate(pipes)}
 
         def touches(where_contact: str, params: tuple = ()) -> dict:
             out = {}
@@ -399,6 +402,7 @@ def stats_directions() -> JSONResponse:
             ids = [p["id"] for p in pipes
                    if any(s in (p["name"] or "").lower() for s in d["match"])]
             row = {k: d[k] for k in ("key", "title", "what", "won")}
+            row["_rank"] = min((prank[i] for i in ids), default=10**6)
             if not ids:
                 row["no_pipeline"] = True
                 rows.append(row)
@@ -450,6 +454,7 @@ def stats_directions() -> JSONResponse:
             return {"base": base, "replied": replied, "active": active,
                     "interested": interested, "touches": touches(sql)}
 
+        rows.sort(key=lambda r: r.pop("_rank"))   # в порядке воронок, без воронки — в конце
         realty = segment(realty_sql)
         realty["chats"] = realty_chats
         partners = segment(partner_sql)
@@ -5008,7 +5013,7 @@ def contact_mark_hot(contact_id: int) -> JSONResponse:
 def pipelines_list() -> JSONResponse:
     database.init_db()
     with database.get_conn() as conn:
-        rows = conn.execute("SELECT * FROM pipelines ORDER BY is_default DESC, id").fetchall()
+        rows = conn.execute(f"SELECT * FROM pipelines ORDER BY {database.PIPELINE_ORDER}").fetchall()
         out = []
         for r in rows:
             d = dict(r)
@@ -5044,6 +5049,19 @@ def pipelines_create(payload: dict = Body(...)) -> JSONResponse:
              json.dumps(stages, ensure_ascii=False)),
         )
     return JSONResponse({"ok": True, "id": cur.lastrowid})
+
+
+@app.post("/api/pipelines/order")
+def pipelines_order(payload: dict = Body(...)) -> JSONResponse:
+    """Новый порядок воронок: {"ids": [5, 11, 10, ...]} — сверху вниз. Воронки, не
+    попавшие в список, встают в конец в прежнем порядке."""
+    ids = [int(x) for x in (payload.get("ids") or []) if str(x).isdigit()]
+    with database.get_conn() as conn:
+        rest = [r["id"] for r in conn.execute(
+            f"SELECT id FROM pipelines ORDER BY {database.PIPELINE_ORDER}") if r["id"] not in ids]
+        for i, pid in enumerate(ids + rest):
+            conn.execute("UPDATE pipelines SET sort_order=? WHERE id=?", (i, pid))
+    return JSONResponse({"ok": True})
 
 
 @app.post("/api/pipeline/{pid}/update")
@@ -5787,7 +5805,6 @@ def enrich_tg_batch(payload: dict = Body(default={})) -> JSONResponse:
 
 
 _FUNNEL_SIDE = {"lost", "stop", "refused", "nurture"}   # не шаги вперёд, а выходы
-_FUNNEL_ORDER = ["ГГКрым", "ИИ100Вайб", "ИИ-Прорыв", "ГПкооп", "Общая"]
 
 
 @app.get("/api/crm/funnels")
@@ -5799,7 +5816,8 @@ def crm_funnels() -> JSONResponse:
     дальше по основному пути. Конверсия шага = reached / reached предыдущего.
     Отказ/стоп/прогрев — не шаги, а выходы: показываем отдельно."""
     with database.get_conn() as conn:
-        pipes = conn.execute("SELECT id, name, product, stages FROM pipelines").fetchall()
+        pipes = conn.execute("SELECT id, name, product, stages FROM pipelines "
+                             f"ORDER BY {database.PIPELINE_ORDER}").fetchall()
         default_id = database.get_default_pipeline_id(conn)
         counts: dict[int, dict[str, int]] = {}
         for r in conn.execute(
@@ -5827,8 +5845,7 @@ def crm_funnels() -> JSONResponse:
         side_n = sum(n for k, n in c.items() if k not in keys)
         out.append({"id": p["id"], "name": p["name"], "product": p["product"],
                     "total": sum(c.values()), "steps": steps, "out": side_n})
-    rank = {n: i for i, n in enumerate(_FUNNEL_ORDER)}
-    out.sort(key=lambda f: (rank.get(f["name"], len(rank)), f["name"]))
+    # порядок — тот, что задан в «Сделках» стрелками (pipelines.sort_order)
     return JSONResponse({"funnels": out})
 
 

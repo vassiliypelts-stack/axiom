@@ -395,7 +395,7 @@ def board(conn, day: str | None = None) -> dict:
         "money": {"in": money_in, "pace": pace, "gap": pace - money_in,
                   "per_day_needed": max(0, round((money_goal - money_in) / left_days))},
         "reflection": refl.get(day), "prev_reflection": dict(prev) if prev else None,
-        "pipelines": [dict(r) for r in conn.execute("SELECT id, name FROM pipelines ORDER BY id")],
+        "pipelines": [dict(r) for r in conn.execute(f"SELECT id, name FROM pipelines ORDER BY {database.PIPELINE_ORDER}")],
         "tasks": _tasks(conn, day, today),
         "plan_source": database.get_setting(conn, "game_plan_source", "") or "",
         "finance": _finance(conn, month, today[:7]),

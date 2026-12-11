@@ -914,6 +914,24 @@ def _seed_default_pipeline(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_pipelines(conn: sqlite3.Connection) -> None:
+    """Порядок воронок (sort_order): Василий двигает их вверх/вниз в «Сделках», и в
+    этом порядке они идут в выпадающем списке, на «Рабочем столе» и в сводке
+    дашборда. Новой колонке проставляем текущий порядок (основная первой, дальше
+    по id), чтобы после выкатки ничего не перепрыгнуло."""
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(pipelines)")}
+    if "sort_order" in have:
+        return
+    conn.execute("ALTER TABLE pipelines ADD COLUMN sort_order INTEGER")
+    ids = [r["id"] for r in conn.execute("SELECT id FROM pipelines ORDER BY is_default DESC, id")]
+    for i, pid in enumerate(ids):
+        conn.execute("UPDATE pipelines SET sort_order=? WHERE id=?", (i, pid))
+
+
+# Порядок воронок для всех списков: заданный руками, затем основная, затем по id.
+PIPELINE_ORDER = "COALESCE(sort_order, 999999), is_default DESC, id"
+
+
 def get_default_pipeline_id(conn: sqlite3.Connection) -> int | None:
     row = conn.execute(
         "SELECT id FROM pipelines ORDER BY is_default DESC, id LIMIT 1"
@@ -1130,6 +1148,7 @@ def init_db() -> None:
         _seed_default_niche(conn)
         _migrate_companies(conn)
         _migrate_deals(conn)
+        _migrate_pipelines(conn)
         _migrate_org_agents(conn)
         _backfill_account_geo(conn)
         _backfill_activity(conn)

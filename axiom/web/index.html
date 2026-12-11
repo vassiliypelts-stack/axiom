@@ -6192,6 +6192,8 @@ async function viewDeals(v){
       <button id="tab-kan" class="primary">Воронка</button>
       <button id="tab-tbl">Таблица</button>
       <select id="deal-pipe" title="воронка / продукт" style="max-width:260px">${pOpts}</select>
+      <button id="pipe-up" title="поднять выбранную воронку выше в списке">↑</button>
+      <button id="pipe-down" title="опустить выбранную воронку ниже в списке">↓</button>
       <button id="pipe-new" title="создать воронку">воронка</button>
       <button id="pipe-edit" title="переименовать воронку, добавить/убрать/переставить этапы">⚙ этапы</button>
       <button id="pipe-del" title="удалить выбранную воронку">🗑</button>
@@ -6211,6 +6213,13 @@ async function viewDeals(v){
     if(!confirm(`Удалить воронку «${p.name}»?`))return;
     await api(`/api/pipeline/${p.id}/delete`,{method:"POST"});PIPELINE_SEL=null;route();};
   $("#pipe-edit").onclick=()=>{const p=PIPELINES.find(x=>x.id===PIPELINE_SEL)||PIPELINES[0];if(p)openPipelineEditor(p);};
+  // Порядок воронок: двигаем выбранную на одну позицию; этот же порядок — в списке,
+  // на «Рабочем столе» и в сводке дашборда.
+  const movePipe=async d=>{const ids=PIPELINES.map(p=>p.id),i=ids.indexOf(PIPELINE_SEL),j=i+d;
+    if(i<0||j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];
+    const r=await api("/api/pipelines/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids})});
+    if(r&&r.error){alert(r.error);return;}route();};
+  $("#pipe-up").onclick=()=>movePipe(-1);$("#pipe-down").onclick=()=>movePipe(1);
   $("#deal-new").onclick=async()=>{const title=prompt("Название сделки:");if(!title)return;
     const r=await api("/api/deals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,pipeline_id:PIPELINE_SEL,stage:"new"})});
     if(r.error){alert(r.error);return;}route();};

@@ -366,6 +366,19 @@ def _should_reply(acc_id: int, contact_id: int | None = None) -> bool:
                 "AND direction='out' LIMIT 1", (contact_id, acc_id)).fetchone()
             if not wrote:
                 return False
+            # Но собеседник — НАШ ЖЕ номер (взаимный прогрев WhatsApp: ~/wa_warm пишет
+            # через wa_outbox, и исходящие ложатся в messages контакта). Кампания этому
+            # «контакту» с этого номера не писала, значит это прогрев, а не диалог.
+            # 12.12.2026 агент 8660 отвечал родному 702 сценарием архивной Banzai 9421
+            # («запись в Атакент»), потому что последней 702 писала именно она. Тест
+            # кампании сюда не попадает: он оставляет строку в campaign_contacts.
+            phone = conn.execute("SELECT phone FROM contacts WHERE id=?",
+                                 (contact_id,)).fetchone()
+            digits = "".join(ch for ch in ((phone["phone"] if phone else "") or "") if ch.isdigit())[-10:]
+            if digits and conn.execute(
+                    "SELECT 1 FROM accounts WHERE substr(replace(replace(replace(phone,'+',''),' ',''),'-',''), -10)=? "
+                    "LIMIT 1", (digits,)).fetchone():
+                return False
         if not row["protected"]:
             return True
         # РОДНОЙ аккаунт: сверх общего правила — разрешаем ответ, только если он ПРЯМО СЕЙЧАС состоит в

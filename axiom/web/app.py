@@ -7456,6 +7456,8 @@ def chatcat_scan_all(payload: dict = Body(...)) -> JSONResponse:
     source = (payload.get("source") or "").strip()
     if source:
         args += ["--source", source]
+    if payload.get("accounts"):   # только эти рабочие аккаунты
+        args += ["--accounts", ",".join(str(int(a)) for a in payload["accounts"])]
     with database.get_conn() as conn:
         where = "last_scanned_at IS NULL AND " if not rescan else ""
         fav = "AND COALESCE(favorite,0)=1" if favorites else ""

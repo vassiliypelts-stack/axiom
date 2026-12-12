@@ -257,7 +257,8 @@ async def _worker(acc_id: int | None, queue: asyncio.Queue, tally: dict, state: 
 
 
 async def run(limit: int | None, favorites: bool, rescan: bool,
-              chat_ids: list[int] | None = None, source: str | None = None) -> None:
+              chat_ids: list[int] | None = None, source: str | None = None,
+              only_accounts: list[int] | None = None) -> None:
     database.init_db()
     with database.get_conn() as conn:
         database.set_setting(conn, "chatscan_stop", "0")
@@ -268,6 +269,8 @@ async def run(limit: int | None, favorites: bool, rescan: bool,
         _save_progress(0, 0, {}, running=False)
         return
     accs = _workers()
+    if only_accounts:   # скан заданными аккаунтами (напр. только теми, кто точно резолвит)
+        accs = [a for a in accs if a in only_accounts] or accs
     # Чат, где у нас есть свой человек, сканируем ИМ — иначе «могу писать» посчитается
     # от лица постороннего аккаунта и покажет «не вступил» там, где мы внутри.
     members = _members_map(accs)
@@ -313,9 +316,11 @@ def main() -> None:
     p.add_argument("--rescan", action="store_true", help="включая уже просканированные")
     p.add_argument("--chats", default=None, help="только эти чаты каталога (id через запятую)")
     p.add_argument("--source", default=None, help="только чаты этого источника импорта")
+    p.add_argument("--accounts", default=None, help="сканировать только этими аккаунтами (id через запятую)")
     args = p.parse_args()
     ids = [int(x) for x in args.chats.split(",") if x.strip()] if args.chats else None
-    asyncio.run(run(args.limit, args.favorites, args.rescan, ids, args.source))
+    only = [int(x) for x in args.accounts.split(",") if x.strip()] if args.accounts else None
+    asyncio.run(run(args.limit, args.favorites, args.rescan, ids, args.source, only))
 
 
 if __name__ == "__main__":

@@ -57,6 +57,104 @@ def content_text_summary() -> JSONResponse:
         return JSONResponse({"error": f"Не удалось прочитать таблицу: {e}"}, status_code=502)
 
 
+# ---------- Охват за месяц для дашборда: цель по контенту (по умолчанию 1 млн) ----------
+
+_REACH_CACHE: dict = {"ts": 0.0, "data": None}
+
+
+def _reach_items() -> tuple[list, list]:
+    """Все публикации контент-завода с датой и просмотрами: ролики (лист РОЛИКИ),
+    текстовые посты Threads (МЕТРИКИ), посты/карусели Instagram (ИНСТАГРАМ).
+    Одна публикация по ссылке считается один раз. Плюс заявки бота-магнита."""
+    items: dict = {}
+
+    def put(link, platform, date, views, extra=None):
+        date = (date or "")[:10]
+        if not date:
+            return
+        key = (link or "").split("?")[0].rstrip("/") or f"{platform}|{date}|{len(items)}"
+        cur = items.get(key)
+        if cur is None or views > cur["views"]:
+            items[key] = {"platform": platform, "date": date, "views": int(views or 0), **(extra or {})}
+
+    leads: list = []
+    try:
+        v = content_videos.summary()
+        for x in v.get("videos") or []:
+            put(x.get("link"), x.get("platform") or "video", x.get("date"), x.get("просмотры") or 0,
+                {k: int(x.get(k) or 0) for k in ("комменты", "со словом", "в директ", "в бота", "подписались")})
+        leads = v.get("leads") or []
+    except Exception:  # noqa: BLE001 — лист недоступен: считаем по остальным
+        pass
+    try:
+        for x in content_sheet.summary().get("posts") or []:
+            put(x.get("link"), x.get("platform") or "threads", x.get("date"), x.get("views") or 0,
+                {"комменты": int(x.get("replies") or 0)})
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for x in content_carousels.summary().get("posts") or []:
+            put(x.get("link"), "instagram", x.get("date"), x.get("views") or 0,
+                {"комменты": int(x.get("comments") or 0)})
+    except Exception:  # noqa: BLE001
+        pass
+    return list(items.values()), leads
+
+
+@router.get("/api/content/reach_month")
+def content_reach_month(fresh: int = 0) -> JSONResponse:
+    """Охват контента за текущий месяц против цели: просмотры публикаций, вышедших
+    в этом месяце (по дате публикации), по площадкам и по дням; комментарии,
+    кодовое слово, директ, бот, подписки, заявки бота-магнита. Кэш 10 минут —
+    таблица Google отвечает секундами."""
+    import time as _t
+    from datetime import timedelta
+    from db import database
+    with database.get_conn() as conn:
+        goal = int(database.get_setting(conn, "content_reach_goal", "1000000") or 1000000)
+    c = _REACH_CACHE
+    if not fresh and c["data"] and _t.time() - c["ts"] < 600:
+        return JSONResponse({**c["data"], "goal": goal})
+    items, leads = _reach_items()
+    today = datetime.now(timezone.utc).date()
+    m0 = today.replace(day=1)
+    pm0 = (m0 - timedelta(days=1)).replace(day=1)
+    month = [i for i in items if i["date"] >= m0.isoformat()]
+    prev = [i for i in items if pm0.isoformat() <= i["date"] < m0.isoformat()]
+    days = [(today - timedelta(days=k)).isoformat() for k in range(29, -1, -1)]
+    by_day = {d: 0 for d in days}
+    for i in items:
+        if i["date"] in by_day:
+            by_day[i["date"]] += i["views"]
+    plat: dict = {}
+    for i in month:
+        p = plat.setdefault(i["platform"], {"platform": i["platform"], "posts": 0, "views": 0})
+        p["posts"] += 1
+        p["views"] += i["views"]
+    funnel = {k: sum(i.get(k, 0) for i in month) for k in ("комменты", "со словом", "в директ", "в бота", "подписались")}
+    funnel["заявки"] = sum(1 for x in leads if (x.get("date") or "")[:10] >= m0.isoformat())
+    data = {"month": m0.isoformat()[:7], "reach": sum(i["views"] for i in month), "posts": len(month),
+            "prev_reach": sum(i["views"] for i in prev), "spark": [by_day[d] for d in days],
+            "platforms": sorted(plat.values(), key=lambda x: -x["views"]), "funnel": funnel,
+            "updated": datetime.now(timezone.utc).isoformat(timespec="minutes")}
+    c.update(ts=_t.time(), data=data)
+    return JSONResponse({**data, "goal": goal})
+
+
+@router.post("/api/content/reach_goal")
+def content_reach_goal(body: dict = Body(default={})) -> JSONResponse:
+    from db import database
+    try:
+        n = int(body.get("goal") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n < 1:
+        return JSONResponse({"ok": False, "error": "цель — целое число больше нуля"}, status_code=400)
+    with database.get_conn() as conn:
+        database.set_setting(conn, "content_reach_goal", str(n))
+    return JSONResponse({"ok": True, "goal": n})
+
+
 @router.get("/api/content/text/sources")
 def content_text_sources() -> JSONResponse:
     try:

@@ -225,6 +225,12 @@
   .dsv-goal{height:8px;border-radius:4px;background:var(--border);overflow:hidden;margin:10px 0 2px}
   .dsv-goal i{display:block;height:100%;background:var(--accent);border-radius:4px}
   .dsv-dg{margin-top:6px;cursor:pointer;max-width:260px}
+  .dsv-content{display:grid;grid-template-columns:minmax(300px,2fr) repeat(3,minmax(170px,1fr));gap:10px;margin:0 0 16px}
+  .dsv-content>div{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+  .dsv-ct{cursor:pointer}.dsv-ct .l{font-size:12px;color:var(--muted)}.dsv-ct .v{font-size:26px;font-weight:600;margin:2px 0 8px;font-variant-numeric:tabular-nums}
+  .dsv-cp>div:not(.sub){display:flex;gap:8px;align-items:baseline;font-size:12px;padding:2px 0}.dsv-cp>div>b{margin-left:auto;font-variant-numeric:tabular-nums}
+  .dsv-cp>div>.sub{min-width:56px;text-align:right}
+  @media(max-width:900px){.dsv-content{grid-template-columns:1fr 1fr}}
   .dsv-cmp{margin-top:6px;font-size:12px;cursor:pointer;color:var(--accent);user-select:none}
   .dsv-tbl tr.dsv-det>td{background:color-mix(in srgb,var(--border) 22%,transparent);padding:10px 14px}
   .dsv-camp{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:8px}
@@ -1995,7 +2001,7 @@ async function loadDashDirections(){
   const segRow=(title,what,s,extra)=>`<tr><td><b>${title}</b><div class="sub">${what}${extra}</div></td>
        <td>${segFun(s)}</td><td>${tline(Object.assign({},s.touches,{spark:s.spark}))}</td></tr>`;
   box.className="";
-  box.innerHTML=`<div class="dsv-tiles">${tiles}</div>
+  box.innerHTML=`<div class="dsv-tiles">${tiles}</div><div id="dsv-content" class="dsv-content"><span class="sub">контент-завод: считаю охват…</span></div>
     <div style="overflow-x:auto"><table class="dsv-tbl">
     <thead><tr class="sub"><th style="width:24%">Направление</th>
       <th>Воронка: в воронке ▸ заявки ▸ встречи ▸ клиенты <span title="Полоска — доля от «в воронке». Наведите на этап — конверсия от предыдущего.">ⓘ</span></th>
@@ -2009,10 +2015,36 @@ async function loadDashDirections(){
     try{const r=await api("/api/stats/direction_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:el.dataset.dk,goal:+v||0})});
       if(r&&r.ok===false)throw new Error(r.error);loadDashDirections();}catch(e){alert("не сохранилось: "+e.message);}});
   box.querySelectorAll(".dsv-cmp").forEach(el=>el.onclick=()=>dsvToggleCamps(el));
+  loadDashContent();
   const g=document.getElementById("dsv-goal");
   if(g)g.onclick=async()=>{const v=prompt("Цель по участникам «Прогрессивных»:",goal);if(!v)return;
     try{await api("/api/stats/progressive_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal:+v})});loadDashDirections();}
     catch(e){alert("не сохранилось: "+e.message);}};
+}
+
+// Контент-завод: охват за месяц против цели (по умолчанию 1 млн), по площадкам,
+// и путь из контента в воронку. Данные — /api/content/reach_month (таблица Google, кэш 10 мин).
+async function loadDashContent(){
+  const el=document.getElementById("dsv-content");if(!el)return;
+  let d;try{d=await api("/api/content/reach_month");}catch(e){el.innerHTML='<span class="sub">контент-завод: не удалось прочитать таблицу</span>';return;}
+  if(!d||d.error){el.innerHTML=`<span class="sub">контент-завод: ${esc((d&&d.error)||"нет данных")}</span>`;return;}
+  const n=x=>(+x||0).toLocaleString("ru-RU"), goal=+d.goal||1000000, p=Math.min(100,d.reach/goal*100);
+  const dm=new Date(), dim=new Date(dm.getFullYear(),dm.getMonth()+1,0).getDate(), pace=Math.round(dm.getDate()/dim*100);
+  const need=Math.max(0,goal-d.reach), left=Math.max(1,dim-dm.getDate()+1);
+  const PL={instagram:"Instagram",youtube:"YouTube",threads:"Threads",tg:"Telegram",vk:"VK"};
+  const f=d.funnel||{};
+  const fl=[["комменты","комментарии"],["со словом","с кодовым словом"],["в директ","в директ"],["в бота","дошли до бота"],["подписались","подписались"],["заявки","заявки"]];
+  el.innerHTML=`<div class="dsv-ct" title="клик — поменять цель охвата">
+      <div class="l">📈 Контент · охват за ${["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"][dm.getMonth()]}</div>
+      <div class="v">${n(d.reach)} <span class="sub" style="font-size:13px;font-weight:400">из ${n(goal)}</span></div>
+      <div class="dsv-goal" style="position:relative;height:10px"><i style="width:${Math.max(p,d.reach?0.6:0)}%"></i><s style="left:${pace}%"></s></div>
+      <div class="sub" style="margin-top:4px">${p<1?p.toFixed(2):Math.round(p)}% цели · прошло ${pace}% месяца · нужно ещё ${n(need)} — это ${n(Math.ceil(need/left))} в день · публикаций в месяце: ${n(d.posts)} · прошлый месяц: ${n(d.prev_reach)}</div></div>
+    <div class="dsv-cp"><div class="sub">по площадкам</div>${(d.platforms||[]).map(x=>`<div><span>${esc(PL[x.platform]||x.platform)}</span><b>${n(x.views)}</b><span class="sub">${n(x.posts)} публ.</span></div>`).join("")||'<div class="sub">в этом месяце публикаций нет</div>'}</div>
+    <div class="dsv-cp"><div class="sub">из контента в воронку</div>${fl.map(([k,l])=>`<div><span>${l}</span><b>${n(f[k])}</b></div>`).join("")}</div>
+    <div class="dsv-cp"><div class="sub">просмотры по дням публикации, 30 дней</div>${actSpark(d.spark||[])}</div>`;
+  el.querySelector(".dsv-ct").onclick=async()=>{const v=prompt("Цель по охвату за месяц:",goal);if(!v)return;
+    try{const r=await api("/api/content/reach_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal:+String(v).replace(/\D/g,"")})});
+      if(r&&r.ok===false)throw new Error(r.error);loadDashContent();}catch(e){alert("не сохранилось: "+e.message);}};
 }
 
 // Кампании направления: раскрываются строкой под направлением. У каждой — команда

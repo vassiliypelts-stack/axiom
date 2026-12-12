@@ -2040,7 +2040,7 @@ async function loadDashContent(){
   const n=x=>(+x||0).toLocaleString("ru-RU"), goal=+d.goal||1000000, p=Math.min(100,d.reach/goal*100);
   const dm=new Date(), dim=new Date(dm.getFullYear(),dm.getMonth()+1,0).getDate(), pace=Math.round(dm.getDate()/dim*100);
   const need=Math.max(0,goal-d.reach), left=Math.max(1,dim-dm.getDate()+1);
-  const PL={instagram_abex:"Instagram abex.kz",instagram:"Instagram",youtube:"YouTube",threads:"Threads",tg:"Telegram",telegram:"Telegram",vk:"VK"};
+  const PL={tiktok:"TikTok",instagram_abex:"Instagram abex.kz",instagram:"Instagram",youtube:"YouTube",threads:"Threads",tg:"Telegram",telegram:"Telegram",vk:"VK"};
   const fo=d.followers||{};
   const f=d.funnel||{};
   const L=d.ladder||{}, rub=x=>x?` · ${(+x).toLocaleString("ru-RU")} ₽`:"";

@@ -135,7 +135,20 @@ def _vk(cfg: dict, env: dict, base: Path) -> int | None:
     return None
 
 
-SOURCES = {"instagram": _instagram, "instagram_abex": _instagram_abex, "threads": _threads, "youtube": _youtube,
+TIKTOK = "therealvassiliy"
+
+
+def _tiktok(cfg: dict, env: dict, base: Path) -> int | None:
+    """Публичная страница профиля: в ней JSON с followerCount (без входа и ключей)."""
+    import re as _re
+    r = requests.get(f"https://www.tiktok.com/@{TIKTOK}", timeout=TIMEOUT, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"})
+    m = _re.search(r'"followerCount":(\d+)', r.text)
+    return int(m.group(1)) if m else None
+
+
+SOURCES = {"instagram": _instagram, "tiktok": _tiktok, "instagram_abex": _instagram_abex, "threads": _threads, "youtube": _youtube,
            "telegram": _telegram, "vk": _vk}
 
 

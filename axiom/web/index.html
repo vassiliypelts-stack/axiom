@@ -217,6 +217,23 @@
      узкие карточки заполняли дыры, а не оставляли пустые клетки. */
   .dash-grid{grid-auto-flow:row dense;}
   .dash-grid>.dash-wide{grid-column:1/-1;margin-bottom:0;}
+  .dsv-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin:4px 0 16px}
+  .dsv-tile{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+  .dsv-tile .l{font-size:12px;color:var(--muted)}.dsv-tile .v{font-size:26px;font-weight:600;margin:2px 0;font-variant-numeric:tabular-nums}
+  .dsv-tile .r{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;min-height:26px}
+  .dsv-tile .s{font-size:12px;color:var(--muted);margin-top:4px}
+  .dsv-goal{height:8px;border-radius:4px;background:var(--border);overflow:hidden;margin:10px 0 2px}
+  .dsv-goal i{display:block;height:100%;background:var(--accent);border-radius:4px}
+  .dsv-tbl{width:100%;border-collapse:collapse;font-size:13px}
+  .dsv-tbl th{text-align:left;padding:8px 10px 4px;font-weight:600}
+  .dsv-tbl td{padding:9px 10px;border-top:1px solid var(--border);vertical-align:middle}
+  .dsv-fun{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;min-width:380px}
+  .dsv-fun .bar{height:10px;border-radius:5px;background:color-mix(in srgb,var(--border) 60%,transparent);overflow:hidden}
+  .dsv-fun .bar i{display:block;height:100%;border-radius:5px;background:var(--accent)}
+  .dsv-fun .bar i.s0{opacity:.35}.dsv-fun .bar i.s1{opacity:.55}.dsv-fun .bar i.s2{opacity:.78}
+  .dsv-fun .nm{font-size:12px;margin-top:3px;white-space:nowrap;font-variant-numeric:tabular-nums}.dsv-fun .nm span{color:var(--muted)}
+  .dsv-tch{display:flex;flex-direction:column;gap:2px}
+  .dsv-warn{display:inline-block;margin-top:4px;font-size:11px;padding:1px 7px;border-radius:9px;background:rgba(214,120,0,.13);color:#b35c00}
   .dash-hh.dash-chh{margin-bottom:24px;} .clp .dash-hh.dash-chh{margin-bottom:0;}
   .dash-grip{cursor:grab;color:var(--muted);font-size:15px;padding:0 4px;line-height:1;flex:none;}
   .dash-grip:hover{color:var(--accent);}
@@ -1913,37 +1930,64 @@ async function loadDashDirections(){
   const box=document.getElementById("dash-dir-body");if(!box)return;
   let d;try{d=await api("/api/stats/directions");}catch(e){box.textContent="не удалось загрузить сводку";return;}
   const n=x=>(x==null?"—":(+x).toLocaleString("ru-RU"));
-  const th='style="text-align:right;padding:6px 10px;font-weight:600;white-space:nowrap"';
-  const td='style="text-align:right;padding:7px 10px;font-variant-numeric:tabular-nums"';
-  const tdl='style="text-align:left;padding:7px 10px"';
-  const tch=t=>t?`<td ${td}>${n(t.day)}</td><td ${td}>${n(t.week)}</td><td ${td}>${n(t.month)}</td>`
-                 :`<td ${td}>—</td><td ${td}>—</td><td ${td}>—</td>`;
+  const sum=(a,f,t)=>(a||[]).slice(f,t).reduce((x,y)=>x+(+y||0),0);
+  const last7=a=>sum(a,-7), prev7=a=>sum(a,-14,-7);
+  const tr=d.trend||{}, dirs=(d.directions||[]).filter(r=>!r.no_pipeline);
+  const tot=k=>dirs.reduce((x,r)=>x+(+r[k]||0),0);
+  // ── плитки KPI: цифра, сдвиг к прошлой неделе, линия за 30 дней ──
+  const kpi=(l,v,sub,arr,hint)=>`<div class="dsv-tile" title="${esc(hint)}"><div class="l">${l}</div>
+      <div class="v">${v}</div><div class="r">${arr?actDelta(last7(arr),prev7(arr)):""}${arr?actSpark(arr):""}</div>
+      <div class="s">${sub}</div></div>`;
+  const pg=d.progressive, goal=+d.progressive_goal||100, pp=pg==null?0:Math.min(100,Math.round(pg/goal*100));
+  const tiles=[
+    kpi("Заявки",n(tot("replied")),`ответили за 7 дн: <b>${n(last7(tr.in))}</b>`,tr.in,
+        "Сказали «интересно» и дальше по воронке, сумма по направлениям. Линия — сколько людей писали нам за день, 30 дней."),
+    kpi("Встречи",n(tot("meetings")),`назначено за 7 дн: <b>${n(last7(tr.meet))}</b>`,tr.meet,
+        "Сделки на этапах «встреча назначена», «встретились», «сделка». Линия — переходы на «встреча назначена» по дням (история с 04.12)."),
+    kpi("Клиенты",n(tot("won_n")),`за 7 дн: <b>${n(last7(tr.won))}</b>`,tr.won,
+        "Сделки на этапе «сделка». Линия — переходы на «сделку» по дням (история с 04.12)."),
+    kpi("Касания за 7 дней",n(last7(tr.out)),`сегодня: <b>${n((tr.out||[]).slice(-1)[0])}</b>`,tr.out,
+        "Сколько людей из воронок направлений получили от нас сообщение — сумма по дням за неделю. Сдвиг — к прошлой неделе."),
+    `<div class="dsv-tile" id="dsv-goal" style="cursor:pointer" title="клик — поменять цель"><div class="l">👥 «Прогрессивные»</div>
+      <div class="v">${n(pg)} <span class="sub" style="font-size:13px;font-weight:400">из ${n(goal)}</span></div>
+      <div class="dsv-goal"><i style="width:${pp}%"></i></div><div class="s">${pp}% цели · там реклама курсов</div></div>`].join("");
+  // ── строка направления: полоска-воронка + линия касаний ──
+  const STG=[["total","в воронке"],["replied","заявки"],["meetings","встречи"],["won_n","клиенты"]];
+  const funnel=(r,stg=STG)=>{const T=Math.max(1,+r[stg[0][0]]||0);
+    return `<div class="dsv-fun">${stg.map(([k,l],i)=>{const v=+r[k]||0,w=v?Math.max(3,v/T*100):0;
+      const prev=i?(+r[stg[i-1][0]]||0):0, cv=i&&prev?` · ${Math.round(v/prev*100)}% от «${stg[i-1][1]}»`:"";
+      return `<div class="c" title="${l}: ${v}${cv}"><div class="bar"><i class="s${i}" style="width:${w}%"></i></div>
+        <div class="nm"><b>${n(v)}</b> <span>${i===3&&r.won?esc(r.won):l}</span></div></div>`;}).join("")}</div>`;};
+  // главный сигнал: где направление теряет людей
+  const leak=r=>{if(!r.total)return"";
+    if(r.replied>=5&&!r.meetings)return `<span class="dsv-warn" title="Заявки есть, встреч нет — люди теряются после ответа">⚠ ${n(r.replied)} заявок без встреч</span>`;
+    if(r.meetings>=3&&!r.won_n)return `<span class="dsv-warn" title="Встречи есть, клиентов нет">⚠ встречи не доходят до сделки</span>`;
+    if(r.total>=20&&!r.replied)return `<span class="dsv-warn" title="Много людей в воронке, никто не ответил">⚠ нет ответов</span>`;
+    return"";};
+  const tline=t=>t?`<div class="dsv-tch">${actSpark(t.spark||[])}<div class="sub">7 дн: <b>${n(t.week)}</b> · 30 дн: ${n(t.month)} · сегодня: ${n(t.day)}</div></div>`:"—";
   const dirRows=(d.directions||[]).map(r=>r.no_pipeline
-    ?`<tr style="border-top:1px solid var(--border);opacity:.7"><td ${tdl}><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div></td>
-       <td colspan="7" style="padding:7px 10px" class="sub">воронки в CRM ещё нет — заведите воронку с «мышлен» или «терап» в названии, и цифры появятся</td></tr>`
-    :`<tr style="border-top:1px solid var(--border)"><td ${tdl}><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div></td>
-       <td ${td}>${n(r.total)}</td><td ${td}><b>${n(r.replied)}</b></td><td ${td}>${n(r.meetings)}</td>
-       <td ${td}><b style="color:var(--accent)">${n(r.won_n)}</b> <span class="sub">${esc(r.won)}</span></td>${tch(r.touches)}</tr>`).join("");
+    ?`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div></td>
+       <td colspan="2" class="sub">воронки в CRM ещё нет — заведите воронку с «${esc((r.title||"").split(" ")[0].toLowerCase())}» в названии</td></tr>`
+    :`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div>${leak(r)}</td>
+       <td>${funnel(r)}</td><td>${tline(Object.assign({},r.touches,{spark:r.spark}))}</td></tr>`).join("");
   const re=d.realty||{},pa=d.partners||{};
-  const segRow=(title,what,s,first)=>`<tr style="border-top:1px solid var(--border)"><td ${tdl}><b>${title}</b><div class="sub">${what}</div></td>
-       <td ${td}>${first}</td><td ${td}>${n(s.base)}</td><td ${td}>${n(s.replied)}</td><td ${td}><b>${n(s.interested)}</b></td>
-       <td ${td}><b style="color:var(--accent)">${n(s.active)}</b></td>${tch(s.touches)}</tr>`;
+  const segFun=s=>funnel(s,[["base","база"],["replied","ответили"],["interested","заявки"],["active","обсуждаем"]]);
+  const segRow=(title,what,s,extra)=>`<tr><td><b>${title}</b><div class="sub">${what}${extra}</div></td>
+       <td>${segFun(s)}</td><td>${tline(Object.assign({},s.touches,{spark:s.spark}))}</td></tr>`;
   box.className="";
-  box.innerHTML=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-    <thead><tr class="sub"><th style="text-align:left;padding:6px 10px">Направление</th><th ${th}>В воронке</th>
-      <th ${th} title="Ответили / сказали «интересно» и дальше по воронке">Заявки</th><th ${th}>Встречи</th><th ${th}>Клиенты</th>
-      <th ${th} title="Скольким людям написали сегодня">Касаний сегодня</th><th ${th}>за 7 дней</th><th ${th}>за 30 дней</th></tr></thead>
-    <tbody>${dirRows}</tbody></table>
-    <div style="display:flex;gap:16px;align-items:baseline;margin:16px 10px 6px;flex-wrap:wrap">
-      <span>👥 Сообщество «Прогрессивные»: <b style="font-size:18px;color:var(--accent)">${n(d.progressive)}</b> участников</span>
-      <span class="sub">там же — реклама курсов и анонсы</span></div>
-    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px">
-    <thead><tr class="sub"><th style="text-align:left;padding:6px 10px">Партнёры</th><th ${th}>Каналов/чатов</th><th ${th}>База</th>
-      <th ${th}>Ответили</th><th ${th} title="Сказали «интересно» — сделка в диалоге и дальше">Заявки</th>
-      <th ${th} title="Писали нам за последние 30 дней — с ними сейчас идёт разговор">Активных (обсуждаем)</th>
-      <th ${th}>Касаний сегодня</th><th ${th}>за 7 дней</th><th ${th}>за 30 дней</th></tr></thead>
-    <tbody>${segRow("Агентства недвижимости / риэлторы","партнёры и клиенты",re,n(re.chats))}
-      ${segRow("Консультанты и тренеры","база и коммуникации",pa,"—")}</tbody></table></div>`;
+  box.innerHTML=`<div class="dsv-tiles">${tiles}</div>
+    <div style="overflow-x:auto"><table class="dsv-tbl">
+    <thead><tr class="sub"><th style="width:24%">Направление</th>
+      <th>Воронка: в воронке ▸ заявки ▸ встречи ▸ клиенты <span title="Полоска — доля от «в воронке». Наведите на этап — конверсия от предыдущего.">ⓘ</span></th>
+      <th style="width:24%">Касания по дням, 30 дней</th></tr></thead>
+    <tbody>${dirRows}</tbody>
+    <thead><tr class="sub"><th>Партнёры</th><th>база ▸ ответили ▸ заявки ▸ обсуждаем (писали за 30 дн)</th><th>Касания по дням, 30 дней</th></tr></thead>
+    <tbody>${segRow("Агентства недвижимости / риэлторы","партнёры и клиенты",re,` · каналов/чатов: <b>${n(re.chats)}</b>`)}
+      ${segRow("Консультанты и тренеры","база и коммуникации",pa,"")}</tbody></table></div>`;
+  const g=document.getElementById("dsv-goal");
+  if(g)g.onclick=async()=>{const v=prompt("Цель по участникам «Прогрессивных»:",goal);if(!v)return;
+    try{await api("/api/stats/progressive_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal:+v})});loadDashDirections();}
+    catch(e){alert("не сохранилось: "+e.message);}};
 }
 
 async function viewDashboard(v){

@@ -397,6 +397,20 @@ def stats_directions() -> JSONResponse:
                     params).fetchone()["c"]
             return out
 
+        # 30 дней по дням (UTC), старые слева: сколько разных людей за день
+        days = [r["d"] for r in conn.execute(
+            "WITH RECURSIVE t(i) AS (SELECT 29 UNION ALL SELECT i-1 FROM t WHERE i>0) "
+            "SELECT date('now', '-' || i || ' days') d FROM t")]
+
+        def daily(where_contact: str, params: tuple = (), direction: str = "out") -> list:
+            got = {r["d"]: r["c"] for r in conn.execute(
+                f"SELECT date(m.ts) d, COUNT(DISTINCT m.contact_id) c FROM messages m "
+                f"WHERE m.direction=? AND m.ts >= date('now','-29 days') "
+                f"AND m.contact_id IN ({where_contact}) GROUP BY date(m.ts)",
+                (direction, *params))}
+            return [got.get(x, 0) for x in days]
+
+        all_ids: list = []
         rows = []
         for d in _DIRECTIONS:
             ids = [p["id"] for p in pipes
@@ -407,6 +421,7 @@ def stats_directions() -> JSONResponse:
                 row["no_pipeline"] = True
                 rows.append(row)
                 continue
+            all_ids += ids
             q = ",".join("?" * len(ids))
             st = {r["stage"] or "new": r["n"] for r in conn.execute(
                 f"SELECT stage, COUNT(*) n FROM deals WHERE COALESCE(archived,0)=0 "
@@ -418,6 +433,8 @@ def stats_directions() -> JSONResponse:
                 won_n=st.get("won", 0),
                 touches=touches(f"SELECT contact_id FROM deals WHERE COALESCE(archived,0)=0 "
                                 f"AND pipeline_id IN ({q})", tuple(ids)),
+                spark=daily(f"SELECT contact_id FROM deals WHERE COALESCE(archived,0)=0 "
+                            f"AND pipeline_id IN ({q})", tuple(ids)),
             )
             rows.append(row)
 
@@ -452,14 +469,46 @@ def stats_directions() -> JSONResponse:
                 f"AND stage IN ('in_dialog','meeting_set','met','won') AND contact_id IN ({sql})"
             ).fetchone()["c"]
             return {"base": base, "replied": replied, "active": active,
-                    "interested": interested, "touches": touches(sql)}
+                    "interested": interested, "touches": touches(sql), "spark": daily(sql)}
+
+        # Итог по всем направлениям для плиток KPI: касания и ответы по дням,
+        # встречи и клиенты — по переходам этапов (история переходов с 04.12.2026).
+        trend: dict = {"days": days}
+        if all_ids:
+            q = ",".join("?" * len(all_ids))
+            dsql = f"SELECT contact_id FROM deals WHERE COALESCE(archived,0)=0 AND pipeline_id IN ({q})"
+            trend["out"] = daily(dsql, tuple(all_ids), "out")
+            trend["in"] = daily(dsql, tuple(all_ids), "in")
+            for key, stages in (("meet", ("meeting_set",)), ("won", ("won",))):
+                got = {r["d"]: r["c"] for r in conn.execute(
+                    f"SELECT date(ts) d, COUNT(DISTINCT deal_id) c FROM game_stage_moves "
+                    f"WHERE ts >= date('now','-29 days') AND pipeline_id IN ({q}) "
+                    f"AND to_stage IN ({','.join('?' * len(stages))}) GROUP BY date(ts)",
+                    (*all_ids, *stages))}
+                trend[key] = [got.get(x, 0) for x in days]
+        prog_goal = int(database.get_setting(conn, "progressive_goal", "100") or 100)
 
         rows.sort(key=lambda r: r.pop("_rank"))   # в порядке воронок, без воронки — в конце
         realty = segment(realty_sql)
         realty["chats"] = realty_chats
         partners = segment(partner_sql)
     return JSONResponse({"directions": rows, "progressive": _progressive_members(),
+                         "progressive_goal": prog_goal, "trend": trend,
                          "realty": realty, "partners": partners})
+
+
+@app.post("/api/stats/progressive_goal")
+def stats_progressive_goal(payload: dict = Body(default={})) -> JSONResponse:
+    """Цель по участникам «Прогрессивных» для шкалы на дашборде."""
+    try:
+        n = int(payload.get("goal") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n < 1:
+        return JSONResponse({"ok": False, "error": "цель — целое число больше нуля"}, status_code=400)
+    with database.get_conn() as conn:
+        database.set_setting(conn, "progressive_goal", str(n))
+    return JSONResponse({"ok": True, "goal": n})
 
 
 @app.get("/api/sms/countries")

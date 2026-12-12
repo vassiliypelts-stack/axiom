@@ -7470,7 +7470,8 @@ def chatcat_scan_all(payload: dict = Body(...)) -> JSONResponse:
         ).fetchone()["c"]
         workers = conn.execute(
             "SELECT COUNT(*) c FROM accounts WHERE tg_session IS NOT NULL AND tg_session<>'' "
-            "AND COALESCE(protected,0)=0 AND session_alive=1 AND COALESCE(status,'')<>'banned'"
+            "AND COALESCE(protected,0)=0 AND session_alive=1 AND frozen_at IS NULL "
+            "AND COALESCE(status,'')<>'banned'"
         ).fetchone()["c"]
         database.set_setting(conn, "chatscan_stop", "0")
     if not n:

@@ -123,6 +123,9 @@ def _workers() -> list[int | None]:
         rows = conn.execute(
             "SELECT id FROM accounts WHERE tg_session IS NOT NULL AND tg_session<>'' "
             "AND COALESCE(protected,0)=0 AND session_alive=1 "
+            # Замороженный номер на любой @username слышит «такого нет» и хоронит живые
+            # чаты: 12.12.2026 так 29 замороженных записали в мёртвые 284 канала из 424.
+            "AND frozen_at IS NULL "
             "AND COALESCE(status,'')<>'banned' ORDER BY id"
         ).fetchall()
     ids = [r["id"] for r in rows]

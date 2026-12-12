@@ -57,6 +57,19 @@ def _is_dead(exc: Exception) -> bool:
     return isinstance(exc, ValueError) and "no user has" in str(exc).lower()
 
 
+async def _resolves_known(client) -> bool:
+    """Контроль аккаунта: находит ли он заведомо существующий @telegram.
+
+    Ответ «нет такого username» бывает не про чат, а про сам аккаунт: часть номеров
+    получает его на ЛЮБОЙ юзернейм. Без этой проверки такой аккаунт хоронит живые чаты.
+    Сбой связи здесь не считаем приговором аккаунту (True), чтобы не снимать его зря."""
+    try:
+        await client.get_entity("telegram")
+        return True
+    except Exception as e:  # noqa: BLE001
+        return not _is_dead(e)
+
+
 def _targets(limit: int | None, favorites: bool, rescan: bool,
              chat_ids: list[int] | None = None, source: str | None = None) -> list[dict]:
     """Что сканируем. По умолчанию — то, что ещё ни разу не сканировали."""
@@ -211,6 +224,18 @@ async def _worker(acc_id: int | None, queue: asyncio.Queue, tally: dict, state: 
                 await asyncio.sleep(e.seconds + 1)
                 continue
             except Exception as e:  # noqa: BLE001
+                if _is_dead(e) and not await _resolves_known(client):
+                    # Аккаунт не находит даже заведомо живой @telegram — значит, «нет
+                    # такого чата» соврал он, а не чат. 12.12.2026 около 50 аккаунтов
+                    # так записали в мёртвые 284 живых канала из 424. Чат отдаём
+                    # другим, аккаунт снимаем со скана.
+                    await queue.put(chat)
+                    for c in todo:            # и свои недоделанные чаты — в общую очередь
+                        await queue.put(c)
+                    state["done"] -= 1        # finally ниже засчитает его обратно
+                    state["dead_workers"].append(f"#{acc_id}: не резолвит юзернеймы")
+                    print(f"[{who}] не находит даже @telegram — аккаунт снят со скана")
+                    return
                 if _is_dead(e):
                     tally["dead"] += 1
                     _mark_dead(chat["id"], f"{type(e).__name__}: {e}")

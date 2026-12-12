@@ -1679,6 +1679,7 @@ async function openAudience(cid){
         <button id="aud-selnone" title="снять со всех строк текущего фильтра — контакт пропускается ИМЕННО в этой кампании">☐ снять все</button>
         <button id="aud-add" title="Дотянуть людей из CRM прямо сюда: фильтры по источнику, городу, каналу и статусу. Выбранные получают тег этой кампании и попадают в рассылку — в настройки кампании ходить не нужно.">➕ добавить из CRM</button>
         <button id="aud-google" title="Отметить людей галочками в Google Контактах (по ярлыку или поиску) — они попадут в рассылку этой кампании">➕ из Google Контактов</button>
+        <button id="aud-tgdlg" title="Отметить галочками людей из своих личных переписок в Telegram (988, 913) — они попадут в рассылку этой кампании">➕ из переписок TG</button>
         <span class="hint">${rows.length} строк</span>
       </div>
       <div id="aud-tbl"></div>
@@ -1888,6 +1889,12 @@ async function openAudience(cid){
         if(m)m.innerHTML=`<span style="color:#2e7d32">✅ добавлено в сегмент «${esc(d.tag)}»: ${updated}</span>`;
       });
     };
+    const tBtn=inner.querySelector("#aud-tgdlg");
+    if(tBtn)tBtn.onclick=()=>window.openTgDialogs({campaignId:cid,onApplied:async r=>{
+      await draw();
+      const m=inner.querySelector("#aud-msg");
+      if(m)m.innerHTML=`<span style="color:#2e7d32">✅ из переписок TG: новых ${r.added}, уже были в CRM ${r.existing}${r.skipped.length?`, пропущено ${r.skipped.length}`:""}</span>`;
+    }});
     const gBtn=inner.querySelector("#aud-google");
     if(gBtn)gBtn.onclick=()=>window.openGoogleContacts({campaignId:cid,onApplied:async r=>{
       await draw();
@@ -12839,6 +12846,7 @@ route();
 setInterval(refreshNotif,60000);
 </script>
 <script src="/assets/google-contacts.js"></script>
+<script src="/assets/tg-dialogs.js"></script>
 <script src="/assets/game.js"></script>
 </body>
 </html>

@@ -669,6 +669,15 @@ async def _resolve_entity(client: TelegramClient, row):
             return await client.get_entity(PeerUser(int(uid)))
         except Exception:  # noqa: BLE001
             pass          # нет в кэше сессии этого аккаунта — идём дальше по телефону
+        # Знакомый из своих переписок (web/tg_dialogs): диалог с ним у этого номера есть,
+        # но StringSession после переподключения кэш не помнит. Перечитываем диалоги
+        # (input_peer) — иначе человек без ника и телефона выпал бы как «не найден».
+        if _col(row, "source") == "tg_dialogs":
+            try:
+                return await client.get_entity(await input_peer(client, int(uid)))
+            except Exception:  # noqa: BLE001
+                if not row["phone"]:
+                    raise
     if row["phone"]:
         # Номер нормализуем ТЕМ ЖЕ способом, что и массовый пробив: Telegram капризен к
         # формату, и «8 (988) 111-22-33» из 2ГИС он просто не найдёт. Без этого мы бы

@@ -45,6 +45,8 @@ FUNNEL_KEYS = [k for k, _ in FUNNEL]
 app = FastAPI(title="AXIOM Dashboard")
 from web.google_contacts import router as google_contacts_router
 app.include_router(google_contacts_router)
+from web.tg_dialogs import router as tg_dialogs_router
+app.include_router(tg_dialogs_router)
 from web.content_factory import router as content_factory_router
 app.include_router(content_factory_router)
 # «Игра»: план месяца → норма дня с очками → вечерняя рефлексия (web/game.py).
@@ -11502,7 +11504,7 @@ def campaign_audience(cid: int, limit: int = 1000) -> JSONResponse:
             # Лид виден прямо в списке рассылки: кто ответил и кто уже горячий. Раньше
             # эти люди ничем не отличались от неотвеченных — оператор искал их в
             # «Диалогах» отдельно, хотя решение «кому писать дальше» принимается здесь.
-            f"lead_since, hot_since, owner_contacted_at, outreach_account_id, outreach_channel, "
+            f"lead_since, hot_since, owner_contacted_at, outreach_account_id, outreach_channel, tg_user_id, "
             # is_test нужен, чтобы «Аудитория» считалась по той же базе, что и шаги
             # воронки: они тестовые исключают, а total раньше считал всех подряд.
             f"COALESCE(is_test,0) AS is_test "
@@ -11619,7 +11621,8 @@ def campaign_audience(cid: int, limit: int = 1000) -> JSONResponse:
             why = "постучались, ждём ответа"
         elif d["status"] != "new":
             why = ("уже написали" if d["id"] in sent else f"статус «{d['status']}»")
-        elif not (d["username"] or d["phone"]):
+        elif not (d["username"] or d["phone"]
+                  or (d.get("tg_user_id") and d.get("outreach_account_id"))):
             why = "нет ни @username, ни телефона"
         elif (is_tg and d.get("outreach_channel") != "whatsapp"
               and (d["has_tg"] or "unknown") == "no"):

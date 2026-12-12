@@ -238,7 +238,11 @@ def _audience(cid: int, tag: str | None, channel: str, cap: int, test: bool = Fa
     # жива и восстановима, но писать ей нельзя: выделенный по ошибке и удалённый
     # человек не должен получить сообщение только потому, что рассылка не знает о
     # корзине.
-    where = "status='new' AND deleted_at IS NULL AND (username IS NOT NULL OR phone IS NOT NULL)"
+    # Третий путь — только id + закреплённый номер: знакомые из своих переписок
+    # (web/tg_dialogs) часто без @ника и со скрытым номером, но их диалог есть у
+    # закреплённого аккаунта, и он достанет человека по id (telegram._resolve_entity).
+    where = ("status='new' AND deleted_at IS NULL AND (username IS NOT NULL OR phone IS NOT NULL "
+             "OR (tg_user_id IS NOT NULL AND outreach_account_id IS NOT NULL))")
     params: list = []
     # Общие тестовые номера могут хранить привязку от прошлого прогона другой
     # кампании. Их область задаёт test_campaign_id ниже, а не боевая привязка.

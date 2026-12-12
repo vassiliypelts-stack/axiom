@@ -164,6 +164,20 @@ def content_reach_month(fresh: int = 0) -> JSONResponse:
     return JSONResponse({**data, "goal": goal, "followers": followers})
 
 
+@router.get("/api/content/channel_links")
+def content_channel_links() -> JSONResponse:
+    """Ссылки на TG-канал по соцсетям и сколько людей пришло по каждой."""
+    from integrations import channel_links
+    return JSONResponse(channel_links.summary())
+
+
+@router.post("/api/content/channel_links/create")
+def content_channel_links_create() -> JSONResponse:
+    """Создать недостающие ссылки (бот завода, createChatInviteLink)."""
+    from integrations import channel_links
+    return JSONResponse({"ok": True, "result": channel_links.ensure_links(), **channel_links.summary()})
+
+
 @router.post("/api/content/followers/collect")
 def content_followers_collect() -> JSONResponse:
     """Снять подписчиков прямо сейчас (иначе — само раз в день)."""

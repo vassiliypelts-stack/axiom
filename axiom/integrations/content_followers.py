@@ -20,7 +20,8 @@ import requests
 
 from db import database
 
-YT_CHANNEL = "UCU5Irbu8VIWP-fgJ3bcE4Eg"   # «Василий Валерьевич Пельц» (как в autopost/videos.py)
+YT_CHANNEL = "UCslPOOZ3ThXFUFcIiNFKcEg"   # @therealvassiliy — основной канал (решение Василия 12.12.2026)
+IG_SECOND = "abex.kz"                     # второй Instagram: сравниваем охват с therealvassiliy
 TIMEOUT = 30
 
 
@@ -49,6 +50,25 @@ def _instagram(cfg: dict, env: dict, base: Path) -> int | None:
                      params={"fields": "followers_count", "access_token": cfg["meta_page_token"]},
                      timeout=TIMEOUT).json()
     return int(d["followers_count"]) if "followers_count" in d else None
+
+
+def ig_discovery(cfg: dict, username: str, media: int = 50) -> dict | None:
+    """Чужой (или свой второй) бизнес-аккаунт Instagram через business_discovery токеном
+    основного: подписчики, публикации, лайки и комментарии. Просмотров API не даёт."""
+    if not (cfg.get("meta_ig_user_id") and cfg.get("meta_page_token")):
+        return None
+    ver = cfg.get("meta_graph_version") or "v27.0"
+    fields = (f"business_discovery.username({username}){{username,name,followers_count,media_count,"
+              f"media.limit({media}){{timestamp,like_count,comments_count,media_type,permalink}}}}")
+    d = requests.get(f"https://graph.facebook.com/{ver}/{cfg['meta_ig_user_id']}",
+                     params={"fields": fields, "access_token": cfg["meta_page_token"]},
+                     timeout=TIMEOUT).json()
+    return d.get("business_discovery")
+
+
+def _instagram_abex(cfg: dict, env: dict, base: Path) -> int | None:
+    bd = ig_discovery(cfg, IG_SECOND, media=1)
+    return int(bd["followers_count"]) if bd and "followers_count" in bd else None
 
 
 def _threads(cfg: dict, env: dict, base: Path) -> int | None:
@@ -115,7 +135,7 @@ def _vk(cfg: dict, env: dict, base: Path) -> int | None:
     return None
 
 
-SOURCES = {"instagram": _instagram, "threads": _threads, "youtube": _youtube,
+SOURCES = {"instagram": _instagram, "instagram_abex": _instagram_abex, "threads": _threads, "youtube": _youtube,
            "telegram": _telegram, "vk": _vk}
 
 

@@ -101,6 +101,29 @@ def _reach_items() -> tuple[list, list]:
     return list(items.values()), leads
 
 
+def _ig_compare() -> list:
+    """Два Instagram рядом за текущий месяц: подписчики, публикации, лайки+комментарии
+    (business_discovery), у основного ещё просмотры из листов завода."""
+    from integrations import content_followers as cf
+    cfg, _env, _base = cf._factory()
+    m0 = datetime.now(timezone.utc).date().replace(day=1).isoformat()
+    out = []
+    for username in ("therealvassiliy", cf.IG_SECOND):
+        row = {"username": username, "followers": None, "posts": 0, "likes": 0, "comments": 0, "views": None}
+        try:
+            bd = cf.ig_discovery(cfg, username) or {}
+            row["followers"] = bd.get("followers_count")
+            for m in (bd.get("media") or {}).get("data") or []:
+                if (m.get("timestamp") or "")[:10] >= m0:
+                    row["posts"] += 1
+                    row["likes"] += int(m.get("like_count") or 0)
+                    row["comments"] += int(m.get("comments_count") or 0)
+        except Exception as e:  # noqa: BLE001
+            row["error"] = str(e)[:150]
+        out.append(row)
+    return out
+
+
 @router.get("/api/content/reach_month")
 def content_reach_month(fresh: int = 0) -> JSONResponse:
     """Охват контента за текущий месяц против цели: просмотры публикаций, вышедших
@@ -120,6 +143,7 @@ def content_reach_month(fresh: int = 0) -> JSONResponse:
     c = _REACH_CACHE
     if not fresh and c["data"] and _t.time() - c["ts"] < 600:
         return JSONResponse({**c["data"], "goal": goal, "followers": followers})
+    ig_compare = _ig_compare()
     items, leads = _reach_items()
     today = datetime.now(timezone.utc).date()
     m0 = today.replace(day=1)
@@ -155,10 +179,13 @@ def content_reach_month(fresh: int = 0) -> JSONResponse:
             if any(w in st for w in words):
                 ladder[k]["n"] += 1
                 ladder[k]["sum"] += _money(x.get("sum"))
+    for r in ig_compare:
+        if r["username"] == "therealvassiliy":
+            r["views"] = sum(i["views"] for i in month if i["platform"] == "instagram")
     data = {"month": m0.isoformat()[:7], "reach": sum(i["views"] for i in month), "posts": len(month),
             "prev_reach": sum(i["views"] for i in prev), "spark": [by_day[d] for d in days],
             "platforms": sorted(plat.values(), key=lambda x: -x["views"]), "funnel": funnel,
-            "ladder": ladder,
+            "ladder": ladder, "ig_compare": ig_compare,
             "updated": datetime.now(timezone.utc).isoformat(timespec="minutes")}
     c.update(ts=_t.time(), data=data)
     return JSONResponse({**data, "goal": goal, "followers": followers})

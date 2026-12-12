@@ -18,7 +18,8 @@ import requests
 from db import database
 from integrations.content_followers import _factory
 
-SOURCES = [("instagram", "Instagram"), ("youtube", "YouTube"), ("threads", "Threads"), ("vk", "VK")]
+SOURCES = [("instagram", "Instagram therealvassiliy"), ("instagram_abex", "Instagram abex.kz"),
+           ("youtube", "YouTube"), ("threads", "Threads"), ("vk", "VK")]
 
 
 def _ensure(conn) -> None:

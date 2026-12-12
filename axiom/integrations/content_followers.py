@@ -76,8 +76,9 @@ def _youtube(cfg: dict, env: dict, base: Path) -> int | None:
     else:
         from google.auth.transport.requests import Request
         from google.oauth2.service_account import Credentials
-        path = base / "google_service.json"
-        if not path.exists():
+        path = next((x for x in (base / "autopost" / "google_service.json", base / "google_service.json")
+                     if x.exists()), None)
+        if path is None:
             return None
         creds = Credentials.from_service_account_file(
             str(path), scopes=["https://www.googleapis.com/auth/youtube.readonly"])

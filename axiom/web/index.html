@@ -225,6 +225,14 @@
   .dsv-goal{height:8px;border-radius:4px;background:var(--border);overflow:hidden;margin:10px 0 2px}
   .dsv-goal i{display:block;height:100%;background:var(--accent);border-radius:4px}
   .dsv-dg{margin-top:6px;cursor:pointer;max-width:260px}
+  .dsv-cmp{margin-top:6px;font-size:12px;cursor:pointer;color:var(--accent);user-select:none}
+  .dsv-tbl tr.dsv-det>td{background:color-mix(in srgb,var(--border) 22%,transparent);padding:10px 14px}
+  .dsv-camp{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+  .dsv-camp .h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}
+  .dsv-camp .h button{padding:0 8px;line-height:20px}
+  .dsv-team{width:100%;border-collapse:collapse;font-size:12px}
+  .dsv-team th{text-align:left;font-weight:600;padding:3px 6px}.dsv-team td{padding:3px 6px;border-top:1px solid var(--border)}
+  .dsv-team .n{text-align:right;font-variant-numeric:tabular-nums}
   .dsv-goal s{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--muted);opacity:.7}
   .dsv-tbl{width:100%;border-collapse:collapse;font-size:13px}
   .dsv-tbl th{text-align:left;padding:8px 10px 4px;font-weight:600}
@@ -1979,7 +1987,8 @@ async function loadDashDirections(){
   const dirRows=(d.directions||[]).map(r=>r.no_pipeline
     ?`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div></td>
        <td colspan="2" class="sub">воронки в CRM ещё нет — заведите воронку с «${esc((r.title||"").split(" ")[0].toLowerCase())}» в названии</td></tr>`
-    :`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div>${goalLine(r)}${leak(r)}</td>
+    :`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div>${goalLine(r)}${leak(r)}
+       <div class="dsv-cmp" data-ck="${esc(r.key)}" title="клик — кампании направления, их команды аккаунтов и цифры по каждому">📣 ${n(r.camps||0)} кампан.${r.camps_running?` · ${n(r.camps_running)} идёт`:""} · 👥 ${n(r.team||0)} акк. <span class="ar">▸</span></div></td>
        <td>${funnel(r)}</td><td>${tline(Object.assign({},r.touches,{spark:r.spark}))}</td></tr>`).join("");
   const re=d.realty||{},pa=d.partners||{};
   const segFun=s=>funnel(s,[["base","база"],["replied","ответили"],["interested","заявки"],["active","обсуждаем"]]);
@@ -1999,10 +2008,48 @@ async function loadDashDirections(){
     const v=prompt("Цель на месяц (0 — убрать цель):",el.dataset.g==="0"?"":el.dataset.g);if(v==null||v==="")return;
     try{const r=await api("/api/stats/direction_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:el.dataset.dk,goal:+v||0})});
       if(r&&r.ok===false)throw new Error(r.error);loadDashDirections();}catch(e){alert("не сохранилось: "+e.message);}});
+  box.querySelectorAll(".dsv-cmp").forEach(el=>el.onclick=()=>dsvToggleCamps(el));
   const g=document.getElementById("dsv-goal");
   if(g)g.onclick=async()=>{const v=prompt("Цель по участникам «Прогрессивных»:",goal);if(!v)return;
     try{await api("/api/stats/progressive_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal:+v})});loadDashDirections();}
     catch(e){alert("не сохранилось: "+e.message);}};
+}
+
+// Кампании направления: раскрываются строкой под направлением. У каждой — команда
+// аккаунтов и цифры по каждому аккаунту. Данные — /api/stats/direction/{key}/campaigns.
+async function dsvToggleCamps(el){
+  const tr=el.closest("tr"), nx=tr.nextElementSibling;
+  if(nx&&nx.classList.contains("dsv-det")){nx.remove();el.querySelector(".ar").textContent="▸";return;}
+  el.querySelector(".ar").textContent="▾";
+  const det=document.createElement("tr");det.className="dsv-det";
+  det.innerHTML=`<td colspan="3"><div class="sub">загружаю кампании…</div></td>`;tr.after(det);
+  const key=el.dataset.ck;let d;
+  try{d=await api(`/api/stats/direction/${encodeURIComponent(key)}/campaigns`);}catch(e){det.firstChild.innerHTML='<div class="sub">не удалось загрузить</div>';return;}
+  const n=x=>(+x||0).toLocaleString("ru-RU"), pc=(a,b)=>b?Math.round(a/b*100)+"%":"—";
+  const ST={running:["идёт","#1a7f37"],paused:["пауза","#b35c00"],draft:["черновик","var(--muted)"],done:["завершена","var(--muted)"]};
+  const AS={"живой":"","спамблок":"#c0392b","заморожен":"#c0392b","в архиве":"var(--muted)","удалён":"var(--muted)","на прогреве":"#b35c00"};
+  const camp=c=>{const st=ST[c.status]||[c.status||"—","var(--muted)"];
+    const rows=c.team.map(a=>`<tr${a.in_team?"":' style="opacity:.6" title="уже не в команде, но писал в этой кампании"'}>
+      <td>${esc(a.name||"")} <span class="sub">${esc(a.phone||"")}</span></td>
+      <td>${a.state==="живой"?'<span class="sub">живой</span>':`<span style="color:${AS[a.state]||"var(--muted)"}">${esc(a.state)}</span>`}</td>
+      <td class="n">${n(a.sent)}</td><td class="n">${n(a.week)}</td><td class="n">${n(a.replied)}</td>
+      <td class="n"><b>${n(a.leads)}</b></td><td class="n">${pc(a.replied,a.sent)}</td></tr>`).join("")
+      ||'<tr><td colspan="7" class="sub">в команде нет аккаунтов</td></tr>';
+    return `<div class="dsv-camp"><div class="h"><b>${esc(c.name||"")}</b> <span class="sub">#${c.id} · ${esc(c.channel||"")}</span>
+        <span style="color:${st[1]};font-size:12px">● ${st[0]}</span>
+        <span class="sub" style="margin-left:auto">отправлено <b>${n(c.sent)}</b> · за 7 дн ${n(c.week)} · ответили <b>${n(c.replied)}</b> (${pc(c.replied,c.sent)}) · заявки <b>${n(c.leads)}</b></span>
+        <button class="ghost dsv-unlink" data-cid="${c.id}" title="убрать кампанию из этого направления (сама кампания не меняется)">×</button></div>
+      <table class="dsv-team"><thead><tr class="sub"><th>Аккаунт</th><th>Состояние</th><th class="n">Отправил</th><th class="n">за 7 дн</th><th class="n">Ответили</th><th class="n">Заявки</th><th class="n">% ответа</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;};
+  det.firstChild.innerHTML=`${(d.campaigns||[]).map(camp).join("")||'<div class="sub" style="margin:4px 0 8px">к направлению пока не привязано ни одной кампании</div>'}
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+      <select class="dsv-pick" style="max-width:420px"><option value="">+ привязать кампанию…</option>${(d.others||[]).map(o=>`<option value="${o.id}">#${o.id} ${esc(o.name||"")} (${esc((ST[o.status]||[o.status])[0])})</option>`).join("")}</select>
+      <span class="sub">кампании с воронкой этого направления подтягиваются сами</span></div>`;
+  const relink=async(cid,on)=>{try{await api(`/api/stats/direction/${encodeURIComponent(key)}/link`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({campaign_id:+cid,on})});}
+    catch(e){alert("не сохранилось: "+e.message);return;}
+    await loadDashDirections();const b=document.querySelector(`.dsv-cmp[data-ck="${key}"]`);if(b)dsvToggleCamps(b);};
+  det.querySelector(".dsv-pick").onchange=e=>{if(e.target.value)relink(e.target.value,true);};
+  det.querySelectorAll(".dsv-unlink").forEach(b=>b.onclick=()=>{if(confirm("Убрать кампанию из направления? Сама кампания не изменится."))relink(b.dataset.cid,false);});
 }
 
 async function viewDashboard(v){

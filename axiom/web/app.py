@@ -423,6 +423,14 @@ def stats_directions() -> JSONResponse:
             row = {k: d[k] for k in ("key", "title", "what", "won")}
             row["_rank"] = min((prank[i] for i in ids), default=10**6)
             row["goal"] = goals.get(d["key"])
+            cids = _direction_campaign_ids(conn, d, ids)
+            row["camps"] = len(cids)
+            row["camps_running"] = conn.execute(
+                f"SELECT COUNT(*) c FROM campaigns WHERE status='running' AND id IN ({','.join('?' * len(cids)) or 'NULL'})",
+                cids).fetchone()["c"] if cids else 0
+            row["team"] = conn.execute(
+                f"SELECT COUNT(DISTINCT account_id) c FROM campaign_accounts WHERE campaign_id IN ({','.join('?' * len(cids))})",
+                cids).fetchone()["c"] if cids else 0
             if not ids:
                 row["no_pipeline"] = True
                 rows.append(row)
@@ -509,6 +517,120 @@ def stats_directions() -> JSONResponse:
     return JSONResponse({"directions": rows, "progressive": _progressive_members(),
                          "progressive_goal": prog_goal, "trend": trend,
                          "realty": realty, "partners": partners})
+
+
+def _direction_links(conn) -> dict:
+    """Ручные привязки кампаний к направлениям: {key: {"add": [ids], "drop": [ids]}}."""
+    import json as _json
+    try:
+        v = _json.loads(database.get_setting(conn, "direction_campaigns", "{}") or "{}")
+    except ValueError:
+        v = {}
+    return v if isinstance(v, dict) else {}
+
+
+def _direction_campaign_ids(conn, d: dict, pipe_ids: list | None = None) -> list:
+    """Кампании направления: сами — по воронке (campaigns.pipeline_id), плюс привязанные
+    вручную, минус отвязанные вручную. Архивные не берём."""
+    if pipe_ids is None:
+        pipe_ids = [p["id"] for p in conn.execute("SELECT id, name FROM pipelines")
+                    if any(x in (p["name"] or "").lower() for x in d["match"])]
+    link = _direction_links(conn).get(d["key"]) or {}
+    add, drop = set(link.get("add") or []), set(link.get("drop") or [])
+    auto = set()
+    if pipe_ids:
+        auto = {r["id"] for r in conn.execute(
+            f"SELECT id FROM campaigns WHERE pipeline_id IN ({','.join('?' * len(pipe_ids))})", pipe_ids)}
+    ids = (auto | add) - drop
+    if not ids:
+        return []
+    return [r["id"] for r in conn.execute(
+        f"SELECT id FROM campaigns WHERE COALESCE(archived,0)=0 AND id IN ({','.join('?' * len(ids))}) "
+        f"ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'paused' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END, id DESC",
+        list(ids))]
+
+
+@app.get("/api/stats/direction/{key}/campaigns")
+def stats_direction_campaigns(key: str) -> JSONResponse:
+    """Кампании направления, у каждой — команда аккаунтов и цифры по каждому аккаунту:
+    отправлено (всего / 7 дней), ответили, заявки (сделка «интересно» и дальше)."""
+    d = next((x for x in _DIRECTIONS if x["key"] == key), None)
+    if not d:
+        return JSONResponse({"error": "нет такого направления"}, status_code=404)
+    with database.get_conn() as conn:
+        cids = _direction_campaign_ids(conn, d)
+        manual = set((_direction_links(conn).get(key) or {}).get("add") or [])
+        notest = "AND cc.contact_id NOT IN (SELECT id FROM contacts WHERE COALESCE(is_test,0)=1)"
+        stg = ",".join("'" + x + "'" for x in _REPLIED)
+        camps = []
+        for cid in cids:
+            c = conn.execute("SELECT id, name, status, channel, pipeline_id FROM campaigns WHERE id=?",
+                             (cid,)).fetchone()
+            # по аккаунтам: кто сколько отправил и кто из получателей ответил
+            per = {r["a"]: dict(r) for r in conn.execute(
+                f"SELECT cc.account_id a, COUNT(*) sent, "
+                f"SUM(cc.sent_at >= datetime('now','-7 days')) week, "
+                f"SUM(EXISTS(SELECT 1 FROM messages m WHERE m.contact_id=cc.contact_id AND m.direction='in' "
+                f"    AND m.ts >= cc.sent_at)) replied, "
+                f"SUM(EXISTS(SELECT 1 FROM deals dl WHERE dl.contact_id=cc.contact_id "
+                f"    AND COALESCE(dl.archived,0)=0 AND dl.stage IN ({stg}))) leads "
+                f"FROM campaign_contacts cc WHERE cc.campaign_id=? AND cc.sent_at IS NOT NULL {notest} "
+                f"GROUP BY cc.account_id", (cid,))}
+            team_ids = [r["account_id"] for r in conn.execute(
+                "SELECT account_id FROM campaign_accounts WHERE campaign_id=?", (cid,))]
+            team = []
+            for aid in list(dict.fromkeys(team_ids + [a for a in per if a and a not in team_ids])):
+                a = conn.execute("SELECT id, label, phone, tg_name, status, spam_status, frozen_at, "
+                                 "session_alive, kind FROM accounts WHERE id=?", (aid,)).fetchone()
+                st = per.get(aid) or {}
+                state = "живой"
+                if a is None:
+                    state = "удалён"
+                elif a["status"] == "archived":
+                    state = "в архиве"
+                elif a["frozen_at"]:
+                    state = "заморожен"
+                elif (a["spam_status"] or "") == "limited":
+                    state = "спамблок"
+                elif a["status"] == "warming":
+                    state = "на прогреве"
+                team.append({"id": aid, "in_team": aid in team_ids,
+                             "name": (a["tg_name"] or a["label"] or a["phone"]) if a else f"#{aid}",
+                             "phone": a["phone"] if a else None, "state": state,
+                             "sent": st.get("sent") or 0, "week": st.get("week") or 0,
+                             "replied": st.get("replied") or 0, "leads": st.get("leads") or 0})
+            team.sort(key=lambda x: (-x["in_team"], -x["sent"]))
+            tot = {k: sum(t[k] for t in team) for k in ("sent", "week", "replied", "leads")}
+            camps.append({**dict(c), **tot, "team": team, "manual": cid in manual})
+        others = [dict(r) for r in conn.execute(
+            f"SELECT id, name, status FROM campaigns WHERE COALESCE(archived,0)=0 "
+            f"{'AND id NOT IN (' + ','.join('?' * len(cids)) + ')' if cids else ''} ORDER BY id DESC", cids)]
+    return JSONResponse({"key": key, "campaigns": camps, "others": others})
+
+
+@app.post("/api/stats/direction/{key}/link")
+def stats_direction_link(key: str, payload: dict = Body(default={})) -> JSONResponse:
+    """Привязать (on=true) или отвязать (on=false) кампанию от направления. Кампанию
+    не меняет — только отметка в настройках, рассылка идёт как шла."""
+    import json as _json
+    if key not in {x["key"] for x in _DIRECTIONS}:
+        return JSONResponse({"ok": False, "error": "нет такого направления"}, status_code=400)
+    try:
+        cid = int(payload.get("campaign_id"))
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "нужен campaign_id"}, status_code=400)
+    on = bool(payload.get("on", True))
+    with database.get_conn() as conn:
+        links = _direction_links(conn)
+        lk = links.setdefault(key, {})
+        add, drop = set(lk.get("add") or []), set(lk.get("drop") or [])
+        if on:
+            add.add(cid); drop.discard(cid)
+        else:
+            add.discard(cid); drop.add(cid)
+        lk["add"], lk["drop"] = sorted(add), sorted(drop)
+        database.set_setting(conn, "direction_campaigns", _json.dumps(links))
+    return JSONResponse({"ok": True})
 
 
 @app.post("/api/stats/direction_goal")

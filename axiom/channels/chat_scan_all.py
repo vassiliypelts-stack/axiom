@@ -25,6 +25,7 @@
     python -m channels.chat_scan_all --limit 50       # первые 50
     python -m channels.chat_scan_all --favorites      # только ⭐
     python -m channels.chat_scan_all --rescan         # включая уже сканированные (обновить)
+    python -m channels.chat_scan_all --source 2gis_realty_rf   # только один импорт
 """
 from __future__ import annotations
 
@@ -57,7 +58,7 @@ def _is_dead(exc: Exception) -> bool:
 
 
 def _targets(limit: int | None, favorites: bool, rescan: bool,
-             chat_ids: list[int] | None = None) -> list[dict]:
+             chat_ids: list[int] | None = None, source: str | None = None) -> list[dict]:
     """Что сканируем. По умолчанию — то, что ещё ни разу не сканировали."""
     where = ["(username IS NOT NULL AND username<>'' OR link IS NOT NULL AND link<>'')"]
     params: list = []
@@ -70,6 +71,9 @@ def _targets(limit: int | None, favorites: bool, rescan: bool,
     where.append("(verdict IS NULL OR verdict<>'мёртвый')")
     if favorites:
         where.append("COALESCE(favorite,0)=1")
+    if source:   # только чаты одного импорта (напр. 2gis_realty_rf), не весь каталог
+        where.append("source=?")
+        params.append(source)
     sql = ("SELECT id, title, username, link FROM chats WHERE " + " AND ".join(where) +
            " ORDER BY COALESCE(favorite,0) DESC, COALESCE(members_count,0) DESC, id")
     if limit:
@@ -228,11 +232,11 @@ async def _worker(acc_id: int | None, queue: asyncio.Queue, tally: dict, state: 
 
 
 async def run(limit: int | None, favorites: bool, rescan: bool,
-              chat_ids: list[int] | None = None) -> None:
+              chat_ids: list[int] | None = None, source: str | None = None) -> None:
     database.init_db()
     with database.get_conn() as conn:
         database.set_setting(conn, "chatscan_stop", "0")
-    chats = _targets(limit, favorites, rescan, chat_ids)
+    chats = _targets(limit, favorites, rescan, chat_ids, source)
     if not chats:
         print(json.dumps({"ok": False, "error": "нечего сканировать — всё уже просканировано"},
                          ensure_ascii=False))
@@ -283,9 +287,10 @@ def main() -> None:
     p.add_argument("--favorites", action="store_true", help="только избранные (⭐)")
     p.add_argument("--rescan", action="store_true", help="включая уже просканированные")
     p.add_argument("--chats", default=None, help="только эти чаты каталога (id через запятую)")
+    p.add_argument("--source", default=None, help="только чаты этого источника импорта")
     args = p.parse_args()
     ids = [int(x) for x in args.chats.split(",") if x.strip()] if args.chats else None
-    asyncio.run(run(args.limit, args.favorites, args.rescan, ids))
+    asyncio.run(run(args.limit, args.favorites, args.rescan, ids, args.source))
 
 
 if __name__ == "__main__":

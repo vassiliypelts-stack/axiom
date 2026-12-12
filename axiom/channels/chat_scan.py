@@ -145,6 +145,34 @@ async def _activity(client, entity, limit: int = 80) -> tuple[str | None, list[s
         return None, []
 
 
+def _save_linked(conn, parent_id: int, parent_username: str | None, linked) -> str:
+    """Чат обсуждения канала → в каталог, с тем же источником, городом и темой.
+
+    Канал агентства — это витрина: пишет только владелец, ни риэлторов, ни клиентов
+    там не видно. Люди переписываются в привязанном чате комментариев, поэтому его
+    заносим сразу, иначе он не попал бы в каталог никогда. Закрытый чат без @username
+    массовый сканер адресовать не может — его только отмечаем в заметках канала."""
+    lu = getattr(linked, "username", None)
+    note = f"обсуждение канала @{parent_username}" if parent_username else f"обсуждение канала #{parent_id}"
+    if not lu:
+        conn.execute("UPDATE chats SET notes=COALESCE(notes||' · ','')||? WHERE id=? "
+                     "AND COALESCE(notes,'') NOT LIKE '%обсуждение закрытое%'",
+                     (f"обсуждение закрытое (tg id {linked.id})", parent_id))
+        return "закрытое"
+    ex = conn.execute("SELECT id FROM chats WHERE username=?", (lu,)).fetchone()
+    if ex:
+        return f"@{lu} (уже в каталоге)"
+    p = conn.execute("SELECT city, topic, source FROM chats WHERE id=?", (parent_id,)).fetchone()
+    conn.execute(
+        "INSERT INTO chats (title, username, link, city, topic, source, notes, tg_chat_id, status) "
+        "VALUES (?,?,?,?,?,?,?,?, 'new')",
+        (getattr(linked, "title", None) or lu, lu, f"https://t.me/{lu}",
+         p["city"] if p else None, p["topic"] if p else None, p["source"] if p else None,
+         note, linked.id),
+    )
+    return f"@{lu} (добавлен)"
+
+
 async def scan_one(client, target: str, chat_id: int | None, light: bool = False) -> dict:
     """Просканировать ОДИН чат уже готовым клиентом и записать в БД. Клиент не трогаем
     (не подключаем и не рвём) — это забота вызывающего. Вынесено из run(), чтобы
@@ -160,10 +188,17 @@ async def scan_one(client, target: str, chat_id: int | None, light: bool = False
     username = getattr(entity, "username", None)
     kind = _kind(entity)
     members = getattr(entity, "participants_count", None)
-    if not members and isinstance(entity, Channel):
+    linked = None   # чат обсуждения канала (там и пишут живые люди)
+    is_broadcast = isinstance(entity, Channel) and getattr(entity, "broadcast", False)
+    if isinstance(entity, Channel) and (not members or is_broadcast):
         try:
             full = await client(GetFullChannelRequest(entity))
-            members = getattr(full.full_chat, "participants_count", None)
+            members = members or getattr(full.full_chat, "participants_count", None)
+            lid = getattr(full.full_chat, "linked_chat_id", None)
+            if is_broadcast and lid:
+                linked = next((c for c in full.chats if c.id == lid), None)
+        except FloodWaitError:
+            raise
         except Exception:  # noqa: BLE001
             pass
 
@@ -213,6 +248,7 @@ async def scan_one(client, target: str, chat_id: int | None, light: bool = False
                 (title, username, link, description, kind, members, activity, cw, mv, access, export_all, tg_id),
             )
             cid = cur.lastrowid
+        linked_info = _save_linked(conn, cid, username, linked) if linked else None
         if not light:
             conn.execute("DELETE FROM chat_admins WHERE chat_id=?", (cid,))
             for u in admins:
@@ -244,7 +280,7 @@ async def scan_one(client, target: str, chat_id: int | None, light: bool = False
         "kind": kind, "members": members, "activity": activity,
         "can_write": cw, "members_visible": mv,
         "members_access": access, "can_export_all": export_all,
-        "topic": topic, "summary": summary, "ai_error": ai_err,
+        "topic": topic, "summary": summary, "ai_error": ai_err, "linked": linked_info,
         "admins": [{"username": u.username, "name": _display_name(u)} for u in admins],
     }
 

@@ -7436,13 +7436,19 @@ def chatcat_scan_all(payload: dict = Body(...)) -> JSONResponse:
         args.append("--rescan")
     if limit:
         args += ["--limit", str(int(limit))]
+    # source — сканировать только один импорт (напр. 2gis_realty_rf), не весь каталог
+    source = (payload.get("source") or "").strip()
+    if source:
+        args += ["--source", source]
     with database.get_conn() as conn:
         where = "last_scanned_at IS NULL AND " if not rescan else ""
         fav = "AND COALESCE(favorite,0)=1" if favorites else ""
+        src = "AND source=?" if source else ""
         n = conn.execute(
             f"SELECT COUNT(*) c FROM chats WHERE {where}"
             f"(username IS NOT NULL AND username<>'' OR link IS NOT NULL AND link<>'') "
-            f"AND (verdict IS NULL OR verdict<>'мёртвый') {fav}"
+            f"AND (verdict IS NULL OR verdict<>'мёртвый') {fav} {src}",
+            ((source,) if source else ())
         ).fetchone()["c"]
         workers = conn.execute(
             "SELECT COUNT(*) c FROM accounts WHERE tg_session IS NOT NULL AND tg_session<>'' "

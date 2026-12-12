@@ -112,9 +112,14 @@ def content_reach_month(fresh: int = 0) -> JSONResponse:
     from db import database
     with database.get_conn() as conn:
         goal = int(database.get_setting(conn, "content_reach_goal", "1000000") or 1000000)
+    try:
+        from integrations import content_followers
+        followers = content_followers.summary()
+    except Exception as e:  # noqa: BLE001
+        followers = {"platforms": [], "total": None, "error": str(e)[:200]}
     c = _REACH_CACHE
     if not fresh and c["data"] and _t.time() - c["ts"] < 600:
-        return JSONResponse({**c["data"], "goal": goal})
+        return JSONResponse({**c["data"], "goal": goal, "followers": followers})
     items, leads = _reach_items()
     today = datetime.now(timezone.utc).date()
     m0 = today.replace(day=1)
@@ -156,7 +161,14 @@ def content_reach_month(fresh: int = 0) -> JSONResponse:
             "ladder": ladder,
             "updated": datetime.now(timezone.utc).isoformat(timespec="minutes")}
     c.update(ts=_t.time(), data=data)
-    return JSONResponse({**data, "goal": goal})
+    return JSONResponse({**data, "goal": goal, "followers": followers})
+
+
+@router.post("/api/content/followers/collect")
+def content_followers_collect() -> JSONResponse:
+    """Снять подписчиков прямо сейчас (иначе — само раз в день)."""
+    from integrations import content_followers
+    return JSONResponse({"ok": True, "result": content_followers.collect()})
 
 
 @router.post("/api/content/reach_goal")

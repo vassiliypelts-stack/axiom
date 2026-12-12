@@ -225,7 +225,7 @@
   .dsv-goal{height:8px;border-radius:4px;background:var(--border);overflow:hidden;margin:10px 0 2px}
   .dsv-goal i{display:block;height:100%;background:var(--accent);border-radius:4px}
   .dsv-dg{margin-top:6px;cursor:pointer;max-width:260px}
-  .dsv-content{display:grid;grid-template-columns:minmax(300px,2fr) repeat(3,minmax(170px,1fr));gap:10px;margin:0 0 16px}
+  .dsv-content{display:grid;grid-template-columns:minmax(300px,2fr) repeat(4,minmax(160px,1fr));gap:10px;margin:0 0 16px}
   .dsv-content>div{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
   .dsv-ct{cursor:pointer}.dsv-ct .l{font-size:12px;color:var(--muted)}.dsv-ct .v{font-size:26px;font-weight:600;margin:2px 0 8px;font-variant-numeric:tabular-nums}
   .dsv-cp>div:not(.sub){display:flex;gap:8px;align-items:baseline;font-size:12px;padding:2px 0}.dsv-cp>div>b{margin-left:auto;font-variant-numeric:tabular-nums}
@@ -2031,7 +2031,8 @@ async function loadDashContent(){
   const n=x=>(+x||0).toLocaleString("ru-RU"), goal=+d.goal||1000000, p=Math.min(100,d.reach/goal*100);
   const dm=new Date(), dim=new Date(dm.getFullYear(),dm.getMonth()+1,0).getDate(), pace=Math.round(dm.getDate()/dim*100);
   const need=Math.max(0,goal-d.reach), left=Math.max(1,dim-dm.getDate()+1);
-  const PL={instagram:"Instagram",youtube:"YouTube",threads:"Threads",tg:"Telegram",vk:"VK"};
+  const PL={instagram:"Instagram",youtube:"YouTube",threads:"Threads",tg:"Telegram",telegram:"Telegram",vk:"VK"};
+  const fo=d.followers||{};
   const f=d.funnel||{};
   const L=d.ladder||{}, rub=x=>x?` · ${(+x).toLocaleString("ru-RU")} ₽`:"";
   const fl=[["подписались","подписались после ролика"],["комменты","комментарии"],["со словом","с кодовым словом (заявки)"],["в директ","получили директ"],["заявки","дошли до бота — лиды"]];
@@ -2041,6 +2042,9 @@ async function loadDashContent(){
       <div class="v">${n(d.reach)} <span class="sub" style="font-size:13px;font-weight:400">из ${n(goal)}</span></div>
       <div class="dsv-goal" style="position:relative;height:10px"><i style="width:${Math.max(p,d.reach?0.6:0)}%"></i><s style="left:${pace}%"></s></div>
       <div class="sub" style="margin-top:4px">${p<1?p.toFixed(2):Math.round(p)}% цели · прошло ${pace}% месяца · нужно ещё ${n(need)} — это ${n(Math.ceil(need/left))} в день · публикаций в месяце: ${n(d.posts)} · прошлый месяц: ${n(d.prev_reach)}</div></div>
+    <div class="dsv-cp"><div class="sub">подписчики${fo.since?` · прирост с ${fo.since.slice(8,10)}.${fo.since.slice(5,7)}`:""}</div>${(fo.platforms||[]).map(x=>`<div><span>${esc(PL[x.platform]||x.platform)}</span><b>${n(x.now)}</b><span class="sub">${x.delta>0?"+":""}${x.delta?n(x.delta):"="}</span></div>`).join("")
+        ||'<div class="sub">первый снимок — в течение часа после запуска, дальше раз в день</div>'}
+      ${fo.total!=null?`<div style="border-top:1px solid var(--border);margin-top:3px;padding-top:3px"><span>всего</span><b>${n(fo.total)}</b><span class="sub">${fo.delta>0?"+":""}${fo.delta?n(fo.delta):"="}</span></div>`:""}</div>
     <div class="dsv-cp"><div class="sub">по площадкам</div>${(d.platforms||[]).map(x=>`<div><span>${esc(PL[x.platform]||x.platform)}</span><b>${n(x.views)}</b><span class="sub">${n(x.posts)} публ.</span></div>`).join("")||'<div class="sub">в этом месяце публикаций нет</div>'}</div>
     <div class="dsv-cp"><div class="sub">из контента в воронку, за месяц</div>${fl.map(([k,l])=>`<div><span>${l}</span><b>${n(f[k])}</b></div>`).join("")}
       <div class="sub" style="margin-top:4px" title="Статус в листе ЗАЯВКИ: «трипваер», «основной» или «допродажа», сумма — в «Сумма ₽»">купили:</div>

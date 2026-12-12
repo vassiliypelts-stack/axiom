@@ -4390,6 +4390,19 @@ def _boost_scheduler() -> None:
         time.sleep(60)
 
 
+def _content_followers_scheduler() -> None:
+    """Подписчики площадок контент-завода — снимок раз в день (проверка раз в час)."""
+    import time
+    time.sleep(120)
+    while True:
+        try:
+            from integrations import content_followers
+            content_followers.tick()
+        except Exception as e:  # noqa: BLE001 — фоновый тик не должен ронять пульт
+            print(f"[content_followers] {e}")
+        time.sleep(3600)
+
+
 def _invite_links_scheduler() -> None:
     """Личные ссылки аккаунтов в «Прогрессивные» (channels/invite_links): новым аккаунтам —
     ссылка (раз в час), вступления по ссылкам (раз в 5 мин), книжка и просмотры сторис
@@ -4566,6 +4579,7 @@ def _start_scheduler() -> None:
     threading.Thread(target=_boost_scheduler, daemon=True).start()
     threading.Thread(target=_group_post_scheduler, daemon=True).start()
     threading.Thread(target=_invite_links_scheduler, daemon=True).start()
+    threading.Thread(target=_content_followers_scheduler, daemon=True).start()
     threading.Thread(target=_appeal_scheduler, daemon=True).start()
     threading.Thread(target=_wa_supervisor, daemon=True).start()
     # многоаккаунтный слушатель входящих: держит подключёнными все боевые/прогреваемые

@@ -113,7 +113,8 @@ def _youtube(cfg: dict, env: dict, base: Path) -> int | None:
 
 
 def _telegram(cfg: dict, env: dict, base: Path) -> int | None:
-    tok, ch = cfg.get("telegram_bot_token"), cfg.get("telegram_channel")
+    from integrations.channel_links import CHANNEL
+    tok, ch = cfg.get("telegram_bot_token"), CHANNEL   # канал ИИ-Прорыв
     if not (tok and ch):
         return None
     d = requests.get(f"https://api.telegram.org/bot{tok}/getChatMemberCount",

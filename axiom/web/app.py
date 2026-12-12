@@ -567,14 +567,19 @@ def stats_direction_campaigns(key: str) -> JSONResponse:
             c = conn.execute("SELECT id, name, status, channel, pipeline_id FROM campaigns WHERE id=?",
                              (cid,)).fetchone()
             # по аккаунтам: кто сколько отправил и кто из получателей ответил
+            # Касание = первое сообщение или «стук» тихого номера (knock_at при пустом
+            # sent_at): у кампаний со стуком sent_at ставится только тем, кто ответил.
+            # Ответ засчитываем аккаунту, которому человек ответил после касания.
             per = {r["a"]: dict(r) for r in conn.execute(
                 f"SELECT cc.account_id a, COUNT(*) sent, "
-                f"SUM(cc.sent_at >= datetime('now','-7 days')) week, "
+                f"SUM(COALESCE(cc.knock_at, cc.sent_at) >= datetime('now','-7 days')) week, "
                 f"SUM(EXISTS(SELECT 1 FROM messages m WHERE m.contact_id=cc.contact_id AND m.direction='in' "
-                f"    AND m.ts >= cc.sent_at)) replied, "
+                f"    AND (cc.account_id IS NULL OR m.account_id=cc.account_id) "
+                f"    AND m.ts >= COALESCE(cc.knock_at, cc.sent_at))) replied, "
                 f"SUM(EXISTS(SELECT 1 FROM deals dl WHERE dl.contact_id=cc.contact_id "
                 f"    AND COALESCE(dl.archived,0)=0 AND dl.stage IN ({stg}))) leads "
-                f"FROM campaign_contacts cc WHERE cc.campaign_id=? AND cc.sent_at IS NOT NULL {notest} "
+                f"FROM campaign_contacts cc WHERE cc.campaign_id=? "
+                f"AND COALESCE(cc.knock_at, cc.sent_at) IS NOT NULL {notest} "
                 f"GROUP BY cc.account_id", (cid,))}
             team_ids = [r["account_id"] for r in conn.execute(
                 "SELECT account_id FROM campaign_accounts WHERE campaign_id=?", (cid,))]

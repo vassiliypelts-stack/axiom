@@ -132,10 +132,28 @@ def content_reach_month(fresh: int = 0) -> JSONResponse:
         p["posts"] += 1
         p["views"] += i["views"]
     funnel = {k: sum(i.get(k, 0) for i in month) for k in ("комменты", "со словом", "в директ", "в бота", "подписались")}
-    funnel["заявки"] = sum(1 for x in leads if (x.get("date") or "")[:10] >= m0.isoformat())
+    mleads = [x for x in leads if (x.get("date") or "")[:10] >= m0.isoformat()]
+    funnel["заявки"] = len(mleads)
+    # Лестница покупок — по колонке «Статус» листа ЗАЯВКИ, сумма — «Сумма ₽».
+    # Слова в статусе: трипваер / основной / допродажа. Пишет их тот, кто ведёт продажу.
+    def _money(v) -> float:
+        try:
+            return float(re.sub(r"[^0-9.,]", "", str(v or "")).replace(",", ".") or 0)
+        except ValueError:
+            return 0.0
+    ladder = {k: {"n": 0, "sum": 0.0} for k in ("трипваер", "основной", "допродажа")}
+    for x in mleads:
+        st = f"{x.get('status') or ''} {x.get('step') or ''}".lower()
+        for k, words in (("трипваер", ("трипваер", "tripwire", "трип")),
+                         ("основной", ("основн", "курс купил", "купил курс")),
+                         ("допродажа", ("допрод", "апсейл", "upsell"))):
+            if any(w in st for w in words):
+                ladder[k]["n"] += 1
+                ladder[k]["sum"] += _money(x.get("sum"))
     data = {"month": m0.isoformat()[:7], "reach": sum(i["views"] for i in month), "posts": len(month),
             "prev_reach": sum(i["views"] for i in prev), "spark": [by_day[d] for d in days],
             "platforms": sorted(plat.values(), key=lambda x: -x["views"]), "funnel": funnel,
+            "ladder": ladder,
             "updated": datetime.now(timezone.utc).isoformat(timespec="minutes")}
     c.update(ts=_t.time(), data=data)
     return JSONResponse({**data, "goal": goal})

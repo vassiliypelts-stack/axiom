@@ -410,6 +410,11 @@ def stats_directions() -> JSONResponse:
                 (direction, *params))}
             return [got.get(x, 0) for x in days]
 
+        import json as _json
+        try:
+            goals = _json.loads(database.get_setting(conn, "direction_goals", "{}") or "{}")
+        except ValueError:
+            goals = {}
         all_ids: list = []
         rows = []
         for d in _DIRECTIONS:
@@ -417,6 +422,7 @@ def stats_directions() -> JSONResponse:
                    if any(s in (p["name"] or "").lower() for s in d["match"])]
             row = {k: d[k] for k in ("key", "title", "what", "won")}
             row["_rank"] = min((prank[i] for i in ids), default=10**6)
+            row["goal"] = goals.get(d["key"])
             if not ids:
                 row["no_pipeline"] = True
                 rows.append(row)
@@ -435,6 +441,14 @@ def stats_directions() -> JSONResponse:
                                 f"AND pipeline_id IN ({q})", tuple(ids)),
                 spark=daily(f"SELECT contact_id FROM deals WHERE COALESCE(archived,0)=0 "
                             f"AND pipeline_id IN ({q})", tuple(ids)),
+                # клиенты за текущий месяц: переходы на «сделку» (история с 04.12.2026)
+                # плюс сделки на этапе «сделка», обновлённые в этом месяце
+                won_month=conn.execute(
+                    f"SELECT COUNT(*) c FROM (SELECT deal_id id FROM game_stage_moves "
+                    f"WHERE to_stage='won' AND ts >= date('now','start of month') AND pipeline_id IN ({q}) "
+                    f"UNION SELECT id FROM deals WHERE stage='won' AND COALESCE(archived,0)=0 "
+                    f"AND updated_at >= date('now','start of month') AND pipeline_id IN ({q}))",
+                    (*ids, *ids)).fetchone()["c"],
             )
             rows.append(row)
 
@@ -495,6 +509,30 @@ def stats_directions() -> JSONResponse:
     return JSONResponse({"directions": rows, "progressive": _progressive_members(),
                          "progressive_goal": prog_goal, "trend": trend,
                          "realty": realty, "partners": partners})
+
+
+@app.post("/api/stats/direction_goal")
+def stats_direction_goal(payload: dict = Body(default={})) -> JSONResponse:
+    """Цель направления: клиентов в месяц. goal=0 — убрать цель."""
+    import json as _json
+    key = (payload.get("key") or "").strip()
+    if key not in {d["key"] for d in _DIRECTIONS}:
+        return JSONResponse({"ok": False, "error": "нет такого направления"}, status_code=400)
+    try:
+        n = int(payload.get("goal") or 0)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "цель — целое число"}, status_code=400)
+    with database.get_conn() as conn:
+        try:
+            goals = _json.loads(database.get_setting(conn, "direction_goals", "{}") or "{}")
+        except ValueError:
+            goals = {}
+        if n > 0:
+            goals[key] = n
+        else:
+            goals.pop(key, None)
+        database.set_setting(conn, "direction_goals", _json.dumps(goals))
+    return JSONResponse({"ok": True, "goals": goals})
 
 
 @app.post("/api/stats/progressive_goal")

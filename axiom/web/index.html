@@ -224,6 +224,8 @@
   .dsv-tile .s{font-size:12px;color:var(--muted);margin-top:4px}
   .dsv-goal{height:8px;border-radius:4px;background:var(--border);overflow:hidden;margin:10px 0 2px}
   .dsv-goal i{display:block;height:100%;background:var(--accent);border-radius:4px}
+  .dsv-dg{margin-top:6px;cursor:pointer;max-width:260px}
+  .dsv-goal s{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--muted);opacity:.7}
   .dsv-tbl{width:100%;border-collapse:collapse;font-size:13px}
   .dsv-tbl th{text-align:left;padding:8px 10px 4px;font-weight:600}
   .dsv-tbl td{padding:9px 10px;border-top:1px solid var(--border);vertical-align:middle}
@@ -1964,11 +1966,20 @@ async function loadDashDirections(){
     if(r.meetings>=3&&!r.won_n)return `<span class="dsv-warn" title="Встречи есть, клиентов нет">⚠ встречи не доходят до сделки</span>`;
     if(r.total>=20&&!r.replied)return `<span class="dsv-warn" title="Много людей в воронке, никто не ответил">⚠ нет ответов</span>`;
     return"";};
+  // цель направления: клиентов в этом месяце, клик — задать/поменять
+  const MON=["январе","феврале","марте","апреле","мае","июне","июле","августе","сентябре","октябре","ноябре","декабре"][new Date().getMonth()];
+  const goalLine=r=>{const g=+r.goal||0,v=+r.won_month||0;
+    if(!g)return `<div class="dsv-dg" data-dk="${esc(r.key)}" data-g="0" title="клик — задать цель: сколько ${esc(r.won)} в месяц"><span class="sub">🎯 задать цель на месяц</span></div>`;
+    const p=Math.min(100,Math.round(v/g*100)), dm=new Date(), dim=new Date(dm.getFullYear(),dm.getMonth()+1,0).getDate();
+    const pace=Math.round(dm.getDate()/dim*100), late=p<pace;
+    return `<div class="dsv-dg" data-dk="${esc(r.key)}" data-g="${g}" title="клик — поменять цель. Прошло ${pace}% месяца, сделано ${p}% цели">
+      <div class="sub">🎯 ${esc(r.won)} в ${MON}: <b style="color:var(--text)">${n(v)}</b> из ${n(g)}${late?' · <span style="color:#b35c00">отстаём от темпа</span>':''}</div>
+      <div class="dsv-goal" style="margin:4px 0 0;position:relative"><i style="width:${p}%"></i><s style="left:${pace}%"></s></div></div>`;};
   const tline=t=>t?`<div class="dsv-tch">${actSpark(t.spark||[])}<div class="sub">7 дн: <b>${n(t.week)}</b> · 30 дн: ${n(t.month)} · сегодня: ${n(t.day)}</div></div>`:"—";
   const dirRows=(d.directions||[]).map(r=>r.no_pipeline
     ?`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div></td>
        <td colspan="2" class="sub">воронки в CRM ещё нет — заведите воронку с «${esc((r.title||"").split(" ")[0].toLowerCase())}» в названии</td></tr>`
-    :`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div>${leak(r)}</td>
+    :`<tr><td><b>${esc(r.title)}</b><div class="sub">${esc(r.what)}</div>${goalLine(r)}${leak(r)}</td>
        <td>${funnel(r)}</td><td>${tline(Object.assign({},r.touches,{spark:r.spark}))}</td></tr>`).join("");
   const re=d.realty||{},pa=d.partners||{};
   const segFun=s=>funnel(s,[["base","база"],["replied","ответили"],["interested","заявки"],["active","обсуждаем"]]);
@@ -1984,6 +1995,10 @@ async function loadDashDirections(){
     <thead><tr class="sub"><th>Партнёры</th><th>база ▸ ответили ▸ заявки ▸ обсуждаем (писали за 30 дн)</th><th>Касания по дням, 30 дней</th></tr></thead>
     <tbody>${segRow("Агентства недвижимости / риэлторы","партнёры и клиенты",re,` · каналов/чатов: <b>${n(re.chats)}</b>`)}
       ${segRow("Консультанты и тренеры","база и коммуникации",pa,"")}</tbody></table></div>`;
+  box.querySelectorAll(".dsv-dg").forEach(el=>el.onclick=async()=>{
+    const v=prompt("Цель на месяц (0 — убрать цель):",el.dataset.g==="0"?"":el.dataset.g);if(v==null||v==="")return;
+    try{const r=await api("/api/stats/direction_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:el.dataset.dk,goal:+v||0})});
+      if(r&&r.ok===false)throw new Error(r.error);loadDashDirections();}catch(e){alert("не сохранилось: "+e.message);}});
   const g=document.getElementById("dsv-goal");
   if(g)g.onclick=async()=>{const v=prompt("Цель по участникам «Прогрессивных»:",goal);if(!v)return;
     try{await api("/api/stats/progressive_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal:+v})});loadDashDirections();}

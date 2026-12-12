@@ -12549,8 +12549,11 @@ def campaign_test(cid: int, payload: dict = Body(default={})) -> JSONResponse:
         # Дальше сколько ни жми «Тест», опенер уходил, ответ сохранялся, и агент не
         # отвечал НИКОГДА, с любого аккаунта: 17.09.2026 так сгорело три прогона подряд,
         # и выглядело это как поломка агента, а не как сработавшая защита.
-        conn.execute(f"UPDATE contacts SET status='new', hot_since=NULL, lead_since=NULL "
-                     f"WHERE id IN ({qmarks})", test_ids)
+        # outreach_campaign_id тоже: свой номер, побывавший в тесте или аудитории другой
+        # кампании, оставался за ней закреплён, и захват контакта в рассылке молча
+        # отвечал «уже занят другим заходом» — тест уходил в «отправлено 0» (9431, 12.12).
+        conn.execute(f"UPDATE contacts SET status='new', hot_since=NULL, lead_since=NULL, "
+                     f"outreach_campaign_id=NULL WHERE id IN ({qmarks})", test_ids)
         n_test = len(test_ids)
         skipped: list = []
         note = (f"обнулено и заново запущено {n_test} тестовых контактов: "

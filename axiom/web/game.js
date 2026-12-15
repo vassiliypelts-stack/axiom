@@ -195,6 +195,18 @@
   .gm-col{min-height:80px;border-radius:12px;transition:background .15s}
   .gm-col.gm-dropzone{background:color-mix(in srgb,var(--accent) 6%,transparent)}
   @media (max-width:700px){.gm-tadd{flex-wrap:wrap}.gm-tadd select{width:100%}.gm-ac{left:0}}
+  .gm-next{background:var(--panel);border:1px solid color-mix(in srgb,var(--c-day) 40%,var(--border));border-left:4px solid var(--c-day);border-radius:12px;padding:12px 16px 10px;box-shadow:0 2px 10px color-mix(in srgb,var(--c-day) 12%,transparent)}
+  .gm-next.ok{border-color:color-mix(in srgb,var(--c-money) 40%,var(--border));border-left-color:var(--c-money)}
+  .gm-next .hd{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .gm-next .hd>b{font-size:17px}
+  .gm-next .hd .sp{flex:1}
+  .gm-next .hd .left{font-size:13px;color:var(--muted)}
+  .gm-next .hd .left b{color:var(--text);font-variant-numeric:tabular-nums}
+  .gm-next .gm-task{padding:9px 0}
+  .gm-next .gm-task .tx{font-size:14px;line-height:1.4}
+  .gm-next .ft{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--muted)}
+  .gm-next .ft .sp{flex:1}
+  .gm-next .empty{padding:10px 0;font-size:14px}
   `;
   const esc2 = s => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const rub = n => (Math.round(n || 0)).toLocaleString('ru-RU') + ' ₽';
@@ -332,14 +344,16 @@
         <button class="del" data-tdel="${t.id}" title="удалить">✕</button></div>`;
     // Обязательные: на каждое действие нормы — столько строк, сколько норма дня.
     // Действие, засчитанное без задачи (из CRM или кнопкой «+»), закрывает пустую строку.
-    let num = 0, reqHtml = '', reqPts = 0, reqLeft = 0;
-    const used = new Set();
+    let num = 0, reqHtml = '', reqPts = 0, reqLeft = 0, emptySlots = 0;
+    const used = new Set(), openNext = [];   // «Следующий шаг»: открытые задачи в порядке обязательных
     b.actions.filter(a => a.daily_target > 0).forEach(a => {
       const mine = tasks.filter(t => t.key === a.key);
       mine.forEach(t => used.add(t.id));
+      mine.filter(t => !t.done).forEach(t => openNext.push([t, a]));
       const doneMine = mine.filter(t => t.done).length;
       const outside = Math.max(0, a.total - doneMine);
       const slots = Math.max(0, a.daily_target - mine.length - outside);
+      emptySlots += slots;
       reqPts += a.daily_target * a.points;
       reqLeft += Math.max(0, a.daily_target - doneMine - outside);
       reqHtml += mine.map(t => taskRow(t, ++num, a)).join('');
@@ -352,6 +366,27 @@
     const extra = tasks.filter(t => !used.has(t.id));
     const planHtml = extra.filter(t => t.src === 'plan').map(t => taskRow(t, 0, null)).join('');
     const extraHtml = extra.filter(t => t.src !== 'plan').map(t => taskRow(t, 0, null)).join('');
+    // «Следующий шаг» — закреплён над окнами (не перетаскивается): первые 3 открытые задачи
+    // в порядке «обязательные → план недели → дополнительные». Галочка та же, что в «Задачах».
+    const keyOf = Object.fromEntries(b.actions.map(a => [a.key, a]));
+    extra.filter(t => !t.done).sort((x, y) => (x.src === 'plan' ? 0 : 1) - (y.src === 'plan' ? 0 : 1))
+      .forEach(t => openNext.push([t, keyOf[t.key] || null]));
+    const nextRow = ([t, a]) => `<div class="gm-task">
+        <input type="checkbox" data-tdone="${t.id}" title="сделано — засчитается в «План дня»">
+        ${a ? `<span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
+        <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">с ${new Date(t.day + 'T12:00:00').toLocaleDateString('ru-RU', {day:'numeric', month:'short'})}</span>` : ''}</div>
+        ${canStart(t) ? `<button class="go ${t.progress ? 'busy' : ''}" data-tstart="${t.id}">${t.progress ? '● в работе' : '▶ Старт'}</button>` : ''}
+        ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : ''}</div>`;
+    const ptsLeft = Math.max(0, b.norm - b.points);
+    const nextHtml = !isToday ? '' : `<div class="gm-next ${!reqLeft && !openNext.length ? 'ok' : ''}" data-next>
+      <div class="hd"><b>Следующий шаг</b><span class="sp"></span>
+        <span class="left">${reqLeft ? `обязательных осталось <b>${reqLeft}</b> · ` : ''}до нормы <b>${fmtPts(ptsLeft)}</b> ${ptsLeft ? 'баллов' : '— норма набрана'}</span></div>
+      ${openNext.length ? openNext.slice(0, 3).map(nextRow).join('')
+        : `<div class="empty">${reqLeft ? 'Открытых задач нет — впишите, с кем сделать обязательное.' : '✅ Обязательные выполнены. Закройте день итогами.'}</div>`}
+      <div class="ft">${openNext.length > 3 ? `<span>ещё ${openNext.length - 3} в «Задачах на сегодня»</span>` : ''}
+        ${emptySlots ? `<button data-goto="tasks">Вписать пустые строки · ${emptySlots}</button>` : ''}
+        ${!reqLeft && !openNext.length ? '<button data-goto="refl">Итоги дня</button>' : ''}
+        <span class="sp"></span><span>Галочка сама засчитывает действие в «План дня»</span></div></div>`;
     // финансовый баланс
     const fin = b.finance || {items: [], totals: {}};
     const FK = [['need', 'Потребности'], ['oblig', 'Обязательства'], ['debt', 'Долги'], ['owed', 'Мне должны']];
@@ -381,6 +416,8 @@
         <div class="gm-tile c-disc"><div class="k">Дисциплина</div><div class="v">${b.closed_days} <span class="gm-of">из ${b.work_days} дн.</span></div><div class="s">серия ${b.streak} дн. подряд · баллов за месяц ${fmtPts(b.month_points)}</div></div>
       </div>
 
+      ${nextHtml}
+
       ${p && (p.better || p.tomorrow) && isToday ? `<div class="gm-banner"><b>Решение вчерашнего дня</b>${p.tomorrow ? `<div>${esc2(p.tomorrow)}</div>` : ''}${p.better ? `<div class="gm-hint">Что улучшить: ${esc2(p.better)}</div>` : ''}</div>` : ''}
 
       <div class="gm-cols">
@@ -397,6 +434,7 @@
             <button class="primary" data-tadd>Добавить</button><div class="gm-ac" data-ac hidden></div></div></div>
         <div class="gm-card" data-card="day"><h3>План дня<span class="sp"></span><button data-edit-actions>Настроить норму</button></h3>
           <table class="gm-tbl gm-day"><thead><tr><th>Действие</th><th class="num">Норма</th><th class="num">Факт</th><th></th><th class="num">Баллы</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+          <div class="gm-hint" style="margin-top:6px">Галочки в «Задачах на сегодня» и сделки из CRM засчитываются сюда сами. «+» — только для того, что сделано без задачи.</div>
           <div data-actions-ed></div></div>
         </div>
         <div class="gm-col l">
@@ -453,6 +491,18 @@
       post('/api/game/reflection', {...f, day: b.day}).then(reload).catch(fail);
     };
     wireTasks(v, b, reload, fail);
+    const nx = v.querySelector('[data-next]');
+    if (nx) {
+      nx.querySelectorAll('[data-tdone]').forEach(x => x.onchange = () =>
+        post('/api/game/task', {day: b.day, id: +x.dataset.tdone, done: x.checked}).then(reload).catch(fail));
+      nx.querySelectorAll('[data-tstart]').forEach(x => x.onclick = () => startDialog(+x.dataset.tstart, reload));
+      nx.querySelectorAll('[data-goto]').forEach(x => x.onclick = () => {
+        const card = v.querySelector(`.gm-card[data-card="${x.dataset.goto}"]`); if (!card) return;
+        card.classList.remove('collapsed');
+        card.scrollIntoView({behavior: 'smooth', block: 'start'});
+        const f = card.querySelector('[data-slot], [data-f]'); if (f) setTimeout(() => f.focus({preventScroll: true}), 400);
+      });
+    }
     wireFinance(v, b, reload, fail);
     fillPipes(v);
     arrangeCards(v);

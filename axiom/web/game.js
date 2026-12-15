@@ -207,6 +207,42 @@
   .gm-next .ft{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--muted)}
   .gm-next .ft .sp{flex:1}
   .gm-next .empty{padding:10px 0;font-size:14px}
+  /* Читаемость: экран на всю ширину, мелочь не меньше 12px, серый темнее (было 10–11px светло-серым). */
+  main:has(.gm){max-width:1900px}
+  .gm{max-width:none;--gm-mut:color-mix(in srgb,var(--muted) 62%,var(--text))}
+  .gm .gm-hint,.gm .gm-tile .k,.gm .gm-tile .s,.gm .gm-tbl th,.gm .gm-sub,.gm .gm-blk,.gm .gm-task .pt,.gm .gm-task .n,
+  .gm .gm-tag:not(.plan),.gm .gm-row .t small,.gm .gm-fsum small,.gm .gm-loghd,.gm .gm-le .ln b,.gm .gm-next .hd .left,.gm .gm-next .ft,
+  .gm .gm-of,.gm .gm-prog .s:not(.on):not(.err),.gm .gm-prog .last{color:var(--gm-mut)}
+  .gm .gm-tile .k,.gm .gm-tbl th,.gm .gm-sub,.gm .gm-blk,.gm .gm-tbl tr.gm-grp td,.gm .gm-fh,.gm .gm-cal div,.gm .gm-chip,
+  .gm .gm-row .t small,.gm .gm-fsum small,.gm .gm-le .ln b,.gm .gm-prog,.gm .gm-task .pt,.gm .gm-task .ak,.gm .gm-task .go{font-size:12px}
+  .gm .gm-tag,.gm .gm-crm,.gm .gm-le .ok{font-size:11px}
+  .gm .gm-task .tx{font-size:14px;line-height:1.4}
+  .gm .gm-tbl{font-size:13.5px}
+  .gm .gm-bar.thin{height:6px}
+  .gm-tag.old{background:color-mix(in srgb,var(--c-disc) 16%,transparent);color:color-mix(in srgb,var(--c-disc) 70%,var(--text));font-weight:600}
+  .gm-tag.old2{background:color-mix(in srgb,var(--red,#c0392b) 14%,transparent);color:var(--red,#c0392b);font-weight:600}
+  .gm-task .ak.k-present{--k:#8b5cf6}.gm-task .ak.k-push{--k:#0d9488}.gm-task .ak.k-won{--k:#16a34a}
+  .gm-task .del{opacity:0;transition:opacity .12s;margin-left:6px}
+  .gm-task:hover .del,.gm-task .del:focus-visible{opacity:1}
+  .gm-task .del:hover{color:var(--red,#c0392b)}
+  @media (hover:none){.gm-task .del{opacity:1}}
+  .gm-prog .last{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .gm-st.warn{color:color-mix(in srgb,var(--c-disc) 72%,var(--text));border-color:color-mix(in srgb,var(--c-disc) 50%,transparent);background:color-mix(in srgb,var(--c-disc) 10%,transparent);font-weight:600}
+  .gm-tile .s.bad{color:var(--red,#c0392b);font-weight:600}
+  /* Воронки проектов — одной таблицей: строки — проекты, столбцы — этапы, цвет — сколько дошло, красное — узкое место */
+  .gm-pm-wrap{overflow-x:auto}
+  .gm-pm-wrap+.gm-pm-wrap{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+  .gm-pm{width:100%;border-collapse:separate;border-spacing:2px;font-size:13px}
+  .gm-pm th{font-size:12px;font-weight:600;color:var(--gm-mut);text-align:center;padding:4px 2px;white-space:nowrap}
+  .gm-pm th:first-child{text-align:left}
+  .gm-pm td{text-align:center;padding:5px 4px;border-radius:6px;font-variant-numeric:tabular-nums;min-width:42px}
+  .gm-pm td b{display:block;font-size:14px}
+  .gm-pm td small{display:block;font-size:11px;color:var(--gm-mut)}
+  .gm-pm td.nm{text-align:left;cursor:pointer;min-width:104px}
+  .gm-pm td.nm small{white-space:nowrap}
+  .gm-pm td.nm:hover b{text-decoration:underline}
+  .gm-pm td.bad{background:color-mix(in srgb,var(--red,#c0392b) 16%,transparent)!important;color:var(--red,#c0392b)}
+  .gm-pm td.bad small{color:inherit}
   `;
   const esc2 = s => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const rub = n => (Math.round(n || 0)).toLocaleString('ru-RU') + ' ₽';
@@ -234,21 +270,29 @@
     if (!box) return;
     fetch('/api/crm/funnels').then(r => r.json()).then(d => {
       if (d.error) throw new Error(d.error);
-      const fs = (d.funnels || []).filter(f => f.total || f.name !== 'Общая');
+      const all = (d.funnels || []).filter(f => f.total || f.name !== 'Общая');
+      const fs = all.filter(f => f.total && f.steps.length), empty = all.filter(f => !f.total || !f.steps.length);
       if (!fs.length) { box.innerHTML = '<div class="gm-hint">Сделок пока нет.</div>'; return; }
-      box.innerHTML = fs.map(f => {
-        const top = f.steps.length ? f.steps[0].reached : 0;
+      // Одна таблица на набор одинаковых этапов: проекты строками — сравниваются одним взглядом.
+      const groups = [];
+      fs.forEach(f => { const sig = f.steps.map(s => s.label).join('|');
+        const g = groups.find(x => x.sig === sig); if (g) g.fs.push(f); else groups.push({sig, labels: f.steps.map(s => s.label), fs: [f]}); });
+      const PSHORT = {'В диалоге':'Диалог', 'Встреча назначена':'Встр. назн.', 'Встреча прошла':'Встр. прошла', 'Обсуждаем':'Обсужд.'};
+      const row = f => {
+        const top = f.steps[0].reached || 0;
         // узкое место — самый низкий переход среди шагов, где вообще было с чего переходить
         let worst = -1, wv = 101;
         f.steps.forEach((s, i) => { if (i && s.conv !== null && f.steps[i - 1].reached >= 3 && s.conv < wv) { wv = s.conv; worst = i; } });
-        const rows = f.steps.map((s, i) => `<tr class="${i === worst ? 'gm-pw' : ''}" title="сейчас на этапе: ${s.now}">
-            <td>${esc2(s.label)}<div class="gm-bar" style="margin-top:4px;height:5px"><i style="width:${top ? Math.max(2, s.reached / top * 100) : 0}%;background:var(--c-deal)"></i></div></td>
-            <td class="num"><b>${s.reached}</b></td>
-            <td class="num gm-hint">${s.conv === null ? '' : s.conv + '%'}</td></tr>`).join('');
-        return `<div class="gm-pipe"><div class="gm-pipehd" data-pipe="${f.id}" title="открыть воронку в CRM"><b>${esc2(f.name)}</b>
-            <span class="gm-hint">${f.total} сделок${f.out ? ` · выбыло ${f.out}` : ''}</span></div>
-          <table class="gm-tbl"><tbody>${rows || '<tr><td class="gm-hint">этапы не заданы</td></tr>'}</tbody></table></div>`;
-      }).join('') + '<div class="gm-hint" style="margin-top:6px">Число — сколько сделок дошли до этапа · % — переход с предыдущего · красным — узкое место</div>';
+        return `<tr><td class="nm" data-pipe="${f.id}" title="открыть воронку в CRM"><b>${esc2(f.name)}</b><small>${f.total} сделок${f.out ? ` · выбыло ${f.out}` : ''}</small></td>` +
+          f.steps.map((s, i) => { const h = top ? s.reached / top : 0;
+            return `<td class="${i === worst ? 'bad' : ''}" style="background:color-mix(in srgb,var(--c-deal) ${Math.round(h * 22)}%,transparent)"
+              title="${esc2(s.label)}: дошли ${s.reached}, сейчас на этапе ${s.now}${s.conv === null ? '' : ', переход ' + s.conv + '%'}${i === worst ? ' — узкое место' : ''}">
+              <b>${s.reached}</b><small>${i && s.conv !== null ? s.conv + '%' : '&nbsp;'}</small></td>`; }).join('') + '</tr>';
+      };
+      box.innerHTML = groups.map(g => `<div class="gm-pm-wrap"><table class="gm-pm"><thead><tr><th>Проект</th>${g.labels.map(l => `<th title="${esc2(l)}">${esc2(PSHORT[l] || l)}</th>`).join('')}</tr></thead>
+          <tbody>${g.fs.map(row).join('')}</tbody></table></div>`).join('') +
+        (empty.length ? `<div class="gm-hint" style="margin-top:8px">Без сделок: ${empty.map(f => `<a data-pipe="${f.id}" style="cursor:pointer;text-decoration:underline">${esc2(f.name)}</a>`).join(', ')}</div>` : '') +
+        '<div class="gm-hint" style="margin-top:6px">Число — сколько сделок дошли до этапа · % — переход с предыдущего · чем темнее, тем больше дошло · красным — узкое место</div>';
       box.querySelectorAll('[data-pipe]').forEach(x => x.onclick = () => {
         try { PIPELINE_SEL = +x.dataset.pipe; } catch (e) { /* пульт без доски сделок */ }
         location.hash = 'deals';
@@ -301,7 +345,10 @@
       '<span></span>'.repeat(pad) + b.calendar.map(c => `<div data-day="${c.day}" class="${c.closed ? 'closed' : (c.points ? 'part' : '')} ${c.sunday ? 'sun' : ''} ${c.day === b.day ? 'cur' : ''} ${c.future ? 'fut' : ''}" title="${fmtPts(c.points)} баллов">${+c.day.slice(8)}</div>`).join('') + '</div>';
 
     const status = b.closed ? '<span class="gm-st ok">День закрыт</span>'
-      : (b.delivery_ok ? `<span class="gm-st">Внедрение сделано · осталось ${fmtPts(Math.max(0, b.norm - b.points))} баллов</span>` : '<span class="gm-st warn">Сначала внедрение</span>');
+      : (b.delivery_ok ? `<span class="gm-st">Внедрение сделано · осталось ${fmtPts(Math.max(0, b.norm - b.points))} баллов</span>`
+        : (() => { const dl = b.actions.filter(a => a.block === 'delivery' && a.daily_target > 0);
+            const dn = dl.reduce((s, a) => s + Math.min(a.total, a.daily_target), 0), dt = dl.reduce((s, a) => s + a.daily_target, 0);
+            return `<span class="gm-st warn" title="Пока внедрение не сделано, день не закроется, даже если баллы набраны">Сначала внедрение${dt ? ` · ${dn} из ${dt}` : ''}</span>`; })());
     const r = b.reflection || {};
     const calBy = Object.fromEntries((b.calendar || []).map(c => [c.day, c]));
     const logLine = (k, t) => t ? `<div class="ln"><b>${k}</b><div>${esc2(t)}</div></div>` : '';
@@ -332,13 +379,21 @@
         <span class="s ${p.ready ? 'on' : ''}" title="агент передал вам: согласуйте время в «Диалогах»">🤝 готов к встрече</span>
         <span class="s ${t.done ? 'on' : ''}">✅ выполнено</span>
         ${p.error ? `<span class="s err">${esc2(p.error)}</span>` : ''}
-        ${p.last ? `<span class="last">${p.last.dir === 'in' ? '← ' : '→ '}${esc2(p.last.text)}</span>` : ''}</div>`;
+        ${p.last ? `<span class="last" title="${esc2(p.last.text)}">${p.last.dir === 'in' ? '← ' : '→ '}${esc2(p.last.text)}</span>` : ''}</div>`;
     };
     const canStart = t => !t.done && (t.contact_id || t.phone);
+    // «перенос» у каждой второй задачи ничего не говорит; дата постановки и цвет по возрасту — говорят.
+    const ageTag = t => {
+      if (!t.carried) return '';
+      const days = Math.round((new Date(b.day + 'T12:00:00') - new Date(t.day + 'T12:00:00')) / 864e5);
+      const lbl = new Date(t.day + 'T12:00:00').toLocaleDateString('ru-RU', {day:'numeric', month:'short'});
+      return `<span class="gm-tag ${days >= 7 ? 'old2' : days >= 3 ? 'old' : ''}" title="поставлена ${lbl}, висит ${days} дн.">с ${lbl}</span>`;
+    };
+    const akCls = a => `ak b-${a.block} k-${a.key}`;
     const taskRow = (t, n, a) => `<div class="gm-task ${t.done ? 'done' : ''}">
-        ${n ? `<span class="n">${n}.</span>` : ''}<input type="checkbox" data-tdone="${t.id}" ${t.done ? 'checked' : ''} title="сделано">
-        ${a ? `<span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
-        <div class="tx" title="${esc2(t.result_text ? 'Исходная задача: ' + t.text : '')}">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">перенос</span>` : ''}${t.src === 'plan' ? `<span class="gm-tag plan" title="из плана недели">${esc2(t.section || 'план')}</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}${progHtml(t)}</div>
+        ${n ? `<span class="n">${n}.</span>` : ''}<input type="checkbox" data-tdone="${t.id}" ${t.done ? 'checked' : ''} title="сделано — засчитается в «План дня»">
+        ${a ? `<span class="${akCls(a)}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
+        <div class="tx" title="${esc2(t.result_text ? 'Исходная задача: ' + t.text : '')}">${taskText(t)}${ageTag(t)}${t.src === 'plan' ? `<span class="gm-tag plan" title="из плана недели">${esc2(t.section || 'план')}</span>` : ''}${t.contact_id ? '' : (t.name ? '<span class="gm-tag">Google</span>' : '')}${progHtml(t)}</div>
         ${canStart(t) ? `<button class="go ${t.progress ? 'busy' : ''}" data-tstart="${t.id}" title="${t.progress ? 'агент ведёт диалог · нажмите, чтобы написать ещё раз' : 'агент напишет человеку и поведёт диалог'}">${t.progress ? '● в работе' : '▶ Старт'}</button>` : ''}
         ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : `<select data-tkeyset="${t.id}" title="какое действие засчитать">${actOpts(t.key)}</select>`}
         <button class="del" data-tdel="${t.id}" title="удалить">✕</button></div>`;
@@ -358,10 +413,10 @@
       reqLeft += Math.max(0, a.daily_target - doneMine - outside);
       reqHtml += mine.map(t => taskRow(t, ++num, a)).join('');
       for (let i = 0; i < slots; i++) reqHtml += `<div class="gm-task slot"><span class="n">${++num}.</span><span class="box"></span>
-        <span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>
+        <span class="${akCls(a)}">${esc2(SHORT[a.key] || a.title)}</span>
         <div class="mi"><input data-slot="${a.key}" placeholder="${esc2(HINT[a.key] || 'Что и с кем — @фамилия')}" autocomplete="off"><div class="gm-ac" hidden></div></div>
         <span class="pt">+${fmtPts(a.points)}</span></div>`;
-      if (outside && a.total >= a.daily_target && !mine.length) reqHtml += `<div class="gm-task done"><span class="n"></span><span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span><div class="tx">засчитано: ${a.total} (CRM / вручную)</div></div>`;
+      if (outside && a.total >= a.daily_target && !mine.length) reqHtml += `<div class="gm-task done"><span class="n"></span><span class="${akCls(a)}">${esc2(SHORT[a.key] || a.title)}</span><div class="tx">засчитано: ${a.total} (CRM / вручную)</div></div>`;
     });
     const extra = tasks.filter(t => !used.has(t.id));
     const planHtml = extra.filter(t => t.src === 'plan').map(t => taskRow(t, 0, null)).join('');
@@ -373,8 +428,8 @@
       .forEach(t => openNext.push([t, keyOf[t.key] || null]));
     const nextRow = ([t, a]) => `<div class="gm-task">
         <input type="checkbox" data-tdone="${t.id}" title="сделано — засчитается в «План дня»">
-        ${a ? `<span class="ak b-${a.block}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
-        <div class="tx">${taskText(t)}${t.carried ? `<span class="gm-tag" title="поставлена ${t.day}">с ${new Date(t.day + 'T12:00:00').toLocaleDateString('ru-RU', {day:'numeric', month:'short'})}</span>` : ''}</div>
+        ${a ? `<span class="${akCls(a)}">${esc2(SHORT[a.key] || a.title)}</span>` : ''}
+        <div class="tx">${taskText(t)}${ageTag(t)}</div>
         ${canStart(t) ? `<button class="go ${t.progress ? 'busy' : ''}" data-tstart="${t.id}">${t.progress ? '● в работе' : '▶ Старт'}</button>` : ''}
         ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : ''}</div>`;
     const ptsLeft = Math.max(0, b.norm - b.points);
@@ -411,6 +466,7 @@
         <div class="gm-tile c-day"><div class="k">Выполнение дня</div><div class="v">${pct}%</div><div class="s">${fmtPts(b.points)} из ${fmtPts(b.norm)} баллов</div>
           <div class="gm-bar"><i style="width:${pct}%;${b.closed ? 'background:var(--green)' : ''}"></i></div></div>
         <div class="gm-tile c-money"><div class="k">Деньги месяца</div><div class="v">${rub(m.in)}</div><div class="s">из ${rub(plan.money_goal)}${plan.money_goal ? (m.gap > 0 ? ` · отставание ${rub(m.gap)}` : ' · по графику') : ''}</div>
+          ${balance < 0 ? `<div class="s bad" title="Обязательные платежи месяца минус «пришло» и «мне должны» — подробно в окне «Финансовый баланс»">не хватает ${rub(-balance)} на обязательное</div>` : ''}
           <div class="gm-bar"><i style="width:${mPct}%;background:var(--green)"></i><b style="left:${pacePct}%" title="где нужно быть сегодня по графику"></b></div></div>
         <div class="gm-tile c-deal"><div class="k">Сделки месяца</div><div class="v">${dealsGot} <span class="gm-of">из ${dealsPlan}</span></div><div class="s">нужно ${rub(m.per_day_needed)} в день до конца месяца</div></div>
         <div class="gm-tile c-disc"><div class="k">Дисциплина</div><div class="v">${b.closed_days} <span class="gm-of">из ${b.work_days} дн.</span></div><div class="s">серия ${b.streak} дн. подряд · баллов за месяц ${fmtPts(b.month_points)}</div></div>
@@ -647,8 +703,10 @@
       post('/api/game/task', {day: b.day, id: +x.dataset.tdone, done: x.checked}).then(reload).catch(fail));
     box.querySelectorAll('[data-tkeyset]').forEach(x => x.onchange = () =>
       post('/api/game/task', {day: b.day, id: +x.dataset.tkeyset, key: x.value}).then(reload).catch(fail));
-    box.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () =>
-      post('/api/game/task', {day: b.day, id: +x.dataset.tdel, delete: true}).then(reload).catch(fail));
+    box.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () => {
+      const tx = x.closest('.gm-task').querySelector('.tx');
+      if (!confirm('Удалить задачу?\n\n' + (tx ? tx.textContent.trim().slice(0, 140) : ''))) return;
+      post('/api/game/task', {day: b.day, id: +x.dataset.tdel, delete: true}).then(reload).catch(fail); });
     box.querySelectorAll('[data-tstart]').forEach(x => x.onclick = () => startDialog(+x.dataset.tstart, reload));
   }
 

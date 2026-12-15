@@ -1539,7 +1539,16 @@ def warming_accounts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM accounts WHERE status='warming' AND tg_session IS NOT NULL AND tg_session<>'' "
         "AND COALESCE(protected,0)=0 AND COALESCE(acc_role,'')<>'service' "
-        "AND proxy IS NOT NULL AND proxy<>'' AND COALESCE(proxy_alive,1)<>0"
+        "AND proxy IS NOT NULL AND proxy<>'' AND COALESCE(proxy_alive,1)<>0 "
+        # Замороженный Telegram номер (frozen_at) не греем: прогрев вступает в
+        # каналы, выкладывает сторис и пишет первым — ровно то, что заморозка
+        # запрещает. Каждая попытка — лишняя ошибка в адрес Telegram, а ступени
+        # при этом росли («прогрев 8/14» у замороженного). Вернётся в прогрев
+        # сам, когда апелляция снимет заморозку (frozen_at очищается).
+        "AND frozen_at IS NULL "
+        # Мёртвую сессию не берём — как в upkeep_accounts(): иначе прогон висит
+        # на таймаутах. NULL = «не проверяли» — берём.
+        "AND COALESCE(session_alive,1)<>0"
     ).fetchall()
 
 
@@ -1572,7 +1581,10 @@ def upkeep_accounts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         # Мёртвую сессию (session_alive=0) не берём: 25.11 таких было 42 из 104,
         # каждая висела на таймаутах прокси или «enter your phone» и съедала до
         # 40% часового бюджета прогона. NULL = «не проверяли» — берём.
-        "AND COALESCE(session_alive,1)<>0"
+        "AND COALESCE(session_alive,1)<>0 "
+        # Замороженный номер (frozen_at) не трогаем: поддержка вступает в группы
+        # и выкладывает сторис — заморозке это запрещено, см. warming_accounts().
+        "AND frozen_at IS NULL"
     ).fetchall()
 
 

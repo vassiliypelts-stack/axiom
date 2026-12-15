@@ -443,6 +443,9 @@
   /* иконки каналов в строке аккаунта: яркая — подключён, жёлтая — привязан, но не на связи, тусклая — нет */
   .acc-ch{flex:none;box-sizing:border-box;width:20px;height:20px;min-width:20px;padding:0;border-radius:50%;border:1.5px solid transparent;font-size:11px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center;color:#fff;cursor:pointer;}
   .acc-ch-tg{background:#229ED9;} .acc-ch-wa{background:#25D366;}
+  /* общий button:hover красит фон в --panel2, и белая буква «T»/«W» пропадала под курсором */
+  .acc-ch-tg:hover{background:#229ED9;} .acc-ch-wa:hover{background:#25D366;}
+  .acc-ch.off:hover{background:var(--panel2);} .acc-ch.warn:hover{background:var(--panel);}
   .acc-ch.on{cursor:default;}
   .acc-ch.off{background:var(--panel2);color:var(--muted);border-color:var(--border);opacity:.55;}
   .acc-ch.off:hover{opacity:1;}
@@ -3022,7 +3025,9 @@ async function viewAgents(v){
     onDraw:rows=>{accFiltered=rows;},
     // Зелёная подсветка «рабочих» — с кем можно работать прямо сейчас: подключён,
     // сессия жива, прокси жив, не забанен. Видно на глаз, кого пускать в бой.
-    rowClass:r=>(r.tg_connected&&r.session_state==='alive'&&r.proxy_alive===1&&r.status!=='banned')?"row-ready":"",
+    // Замороженный (frozen_at) и спамблок — не «рабочие»: писать новым людям они не могут,
+    // зелёная строка звала пускать их в бой.
+    rowClass:r=>(r.tg_connected&&r.session_state==='alive'&&r.proxy_alive===1&&r.status!=='banned'&&!r.frozen_at&&r.spam_status!=='limited')?"row-ready":"",
     groupOptions:[{key:"acc_role",label:"назначение"},{key:"protected",label:"защита от автоматики"},{key:"role",label:"роль в продажах"},{key:"status",label:"статус"},{key:"session_state",label:"живость"}],
     groupFmt:(k,val)=>k==="acc_role"?(ACC_ROLE_RU[val]||val):k==="protected"?(val==="1"?"🔒 Защищены (не парсят, не шлют)":"✅ В работе"):k==="role"?(ROLE_RU[val]||val):k==="session_state"?(ACC_LIVE[val]||"⚪ не проверялись"):(ACC_ST[val]||val),
     onRowClick:openAgent,
@@ -3128,6 +3133,11 @@ async function viewAgents(v){
         // «active» у девятидневного номера означает лишь что сессия и профиль
         // готовы. В холодную рассылку он попадёт только после 14 дней; раньше тут
         // стояло «✅ готов», из-за чего пульт противоречил реальному sender.
+        // Заморожен Telegram — прогрев на паузе (сервер его не берёт: вступать в каналы
+        // и выкладывать сторис заморозка запрещает). Ступень не растёт, вернётся сама
+        // после разморозки. Раньше тут бежала полоска «прогрев 8/14» — будто всё идёт.
+        if(r.frozen_at)
+          return `<span class="badge b-stop" title="Telegram заморозил номер: прогрев остановлен на ступени ${r.warm_stage||0}/14, после разморозки продолжится сам. Разморозка — «📨 Апелляция» в карточке">❄️ пауза ${r.warm_stage||0}/14</span>`;
         const cold=r.cold_outreach||{};
         if(r.status!=='warming'){
           if(cold.code==='knock')return `<span class="badge b-nurture" title="${esc(cold.text||'')}">👋 тихий стук</span>`;

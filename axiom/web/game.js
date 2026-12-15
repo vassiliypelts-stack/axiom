@@ -232,14 +232,15 @@
   /* Воронки проектов — одной таблицей: строки — проекты, столбцы — этапы, цвет — сколько дошло, красное — узкое место */
   .gm-pm-wrap{overflow-x:auto}
   .gm-pm-wrap+.gm-pm-wrap{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
-  .gm-pm{width:100%;border-collapse:separate;border-spacing:2px;font-size:13px}
-  .gm-pm th{font-size:12px;font-weight:600;color:var(--gm-mut);text-align:center;padding:4px 2px;white-space:nowrap}
-  .gm-pm th:first-child{text-align:left}
-  .gm-pm td{text-align:center;padding:5px 4px;border-radius:6px;font-variant-numeric:tabular-nums;min-width:42px}
+  .gm-pm{width:100%;border-collapse:separate;border-spacing:2px;font-size:13px;table-layout:fixed}
+  .gm-pm th{font-size:11px;font-weight:600;color:var(--gm-mut);text-align:center;padding:4px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gm-pm th:first-child{text-align:left;width:31%}
+  .gm-pm td{text-align:center;padding:5px 1px;border-radius:6px;font-variant-numeric:tabular-nums}
   .gm-pm td b{display:block;font-size:14px}
   .gm-pm td small{display:block;font-size:11px;color:var(--gm-mut)}
-  .gm-pm td.nm{text-align:left;cursor:pointer;min-width:104px}
-  .gm-pm td.nm small{white-space:nowrap}
+  .gm-pm td.nm{text-align:left;cursor:pointer;padding-left:3px;overflow:hidden}
+  .gm-pm td.nm b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .gm-pm td.nm small{line-height:1.25}
   .gm-pm td.nm:hover b{text-decoration:underline}
   .gm-pm td.bad{background:color-mix(in srgb,var(--red,#c0392b) 16%,transparent)!important;color:var(--red,#c0392b)}
   .gm-pm td.bad small{color:inherit}
@@ -277,7 +278,7 @@
       const groups = [];
       fs.forEach(f => { const sig = f.steps.map(s => s.label).join('|');
         const g = groups.find(x => x.sig === sig); if (g) g.fs.push(f); else groups.push({sig, labels: f.steps.map(s => s.label), fs: [f]}); });
-      const PSHORT = {'В диалоге':'Диалог', 'Встреча назначена':'Встр. назн.', 'Встреча прошла':'Встр. прошла', 'Обсуждаем':'Обсужд.'};
+      const PSHORT = {'Новые':'Нов.', 'Написано':'Напис.', 'В диалоге':'Диалог', 'Встреча назначена':'Назн.', 'Встреча прошла':'Прошла', 'Обсуждаем':'Обсужд.'};
       const row = f => {
         const top = f.steps[0].reached || 0;
         // узкое место — самый низкий переход среди шагов, где вообще было с чего переходить

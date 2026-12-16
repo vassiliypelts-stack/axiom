@@ -153,17 +153,20 @@
   .stat b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;} .stat span{color:var(--muted);font-size:12px;margin-left:6px;}
 
   /* ════ Дашборд «как в макете»: стекло · конвейер · табло ════ */
-  .dash{font-family:'Manrope',sans-serif;}
+  /* Шрифты Oswald и JetBrains Mono не подключены — браузер подставлял шрифт с засечками (Times).
+     Один шрифт на весь пульт; цифры — табличные, чтобы не прыгали. */
+  :root{--f-head:'Manrope','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;--f-num:'Manrope','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;}
+  .dash{font-family:'Manrope','Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums;}
   .dash-glass{background:color-mix(in srgb,var(--panel) 80%,transparent);border:1px solid var(--border);border-radius:18px;
     box-shadow:var(--shadow);position:relative;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
-  .dash-glass::before,.dash-glass::after{content:"";position:absolute;width:11px;height:11px;border:1.5px solid color-mix(in srgb,var(--accent) 45%,transparent);opacity:.7;}
+  .dash-glass::before,.dash-glass::after{content:none;display:none;}   /* декоративные уголки убраны: шум без смысла */
   .dash-glass::before{top:9px;left:9px;border-right:none;border-bottom:none;}
   .dash-glass::after{bottom:9px;right:9px;border-left:none;border-top:none;}
   .dash-hero{padding:22px 26px 28px;overflow:hidden;margin-bottom:16px;}
   .dash-hh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:24px;flex-wrap:wrap;}
-  .dash-hh .t{font-family:'Oswald';font-weight:500;font-size:14px;letter-spacing:.24em;text-transform:uppercase;color:var(--accent);}
+  .dash-hh .t{font-family:var(--f-head);font-weight:500;font-size:14px;letter-spacing:.24em;text-transform:uppercase;color:var(--accent);}
   .dash-hh .t span{color:var(--muted);}
-  .dash-run{font-family:'Oswald';font-weight:600;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;padding:9px 16px;
+  .dash-run{font-family:var(--f-head);font-weight:600;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;padding:9px 16px;
     border-radius:10px;border:1px solid var(--accent);color:var(--accent);background:none;cursor:pointer;display:inline-flex;gap:8px;align-items:center;box-shadow:none;}
   .dash-run:hover{background:var(--accent-soft);}
   .dash-run .d{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);}
@@ -184,13 +187,13 @@
     border:1px solid var(--border);box-shadow:var(--shadow);cursor:pointer;transition:transform .15s,border-color .2s,box-shadow .25s;}
   .conv .node:focus-visible{outline:3px solid var(--accent);outline-offset:4px;border-radius:24px;}
   .conv .node:hover{transform:translateY(-3px);}
-  .conv .node b{font-family:'JetBrains Mono';font-weight:800;font-size:30px;line-height:1;color:var(--text);}
+  .conv .node b{font-family:var(--f-num);font-weight:800;font-size:30px;line-height:1;color:var(--text);}
   .conv .st.hot .node{border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent),0 0 28px -8px var(--accent),var(--shadow);}
   .conv .st.hot .node b{color:var(--accent);}
   .conv .st.peak .node{border-color:var(--accent2);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent2) 45%,transparent),0 0 30px -10px var(--accent2),var(--shadow);}
   .conv .st.peak .node b{color:var(--accent2);}
   .conv .st.idle .node{opacity:.5;} .conv .st.idle .node b{color:var(--muted);}
-  .conv .st .lbl{font-family:'Oswald';font-weight:500;font-size:12.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);}
+  .conv .st .lbl{font-family:var(--f-head);font-weight:500;font-size:12.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);}
   .conv .st.hot .lbl,.conv .st.peak .lbl{color:var(--text);}
   .conv .st .arr{position:absolute;right:-6px;top:36px;color:var(--accent);opacity:.5;font-size:18px;z-index:3;}
   .conv .st:last-child .arr{display:none;}
@@ -202,8 +205,8 @@
   .d-sales,.d-res{grid-column:span 7;} .d-mkt,.d-cal{grid-column:span 5;}
   .dash-chh{display:flex;align-items:center;gap:10px;margin-bottom:16px;}
   .dash-chh .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);color:var(--accent);font-size:15px;}
-  .dash-chh h3{font-family:'Oswald';font-weight:600;font-size:13.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--text);margin:0;}
-  .dash-chh .tag{margin-left:auto;font-family:'JetBrains Mono';font-size:10px;color:var(--muted);letter-spacing:.08em;}
+  .dash-chh h3{font-family:var(--f-head);font-weight:700;font-size:15px;letter-spacing:0;text-transform:none;color:var(--text);margin:0;}
+  .dash-chh .tag{margin-left:auto;font-family:var(--f-num);font-size:12px;color:var(--muted);letter-spacing:0;}
   /* Сворачивание карточек дашборда: кликаем по шапке, прячется всё, кроме неё.
      Счётчик в .tag остаётся видимым — по нему и понятно, стоит ли разворачивать. */
   .dash-chh{cursor:pointer;user-select:none;}
@@ -224,6 +227,7 @@
   .dsv-tile .s{font-size:12px;color:var(--muted);margin-top:4px}
   /* ════ Видео-завод: следующий шаг · воронка результата · идеи · сетка роликов ════ */
   .vf-tabs{flex-wrap:wrap;gap:6px}
+  .vf .dash-grid{align-items:start}
   .vf-cnt{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;background:var(--red,#e5484d);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;margin-left:2px}
   .vf-next{border-left:4px solid var(--accent)}
   .vf-next-k{font-size:12px;font-weight:700;color:var(--accent-ink);margin-bottom:4px}
@@ -320,11 +324,11 @@
   .dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:10px;}
   .dtile{background:color-mix(in srgb,var(--panel2) 72%,transparent);border:1px solid var(--border);border-radius:13px;padding:13px 14px;position:relative;overflow:hidden;cursor:pointer;transition:transform .18s,border-color .25s;}
   .dtile:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--accent) 40%,transparent);}
-  .dtile .v{font-family:'JetBrains Mono';font-weight:800;font-size:26px;line-height:1;color:var(--text);}
+  .dtile .v{font-family:var(--f-num);font-weight:800;font-size:26px;line-height:1;color:var(--text);}
   .dtile .k{font-size:11px;color:var(--muted);margin-top:8px;}
   .dtile.accent .v{color:var(--accent);} .dtile.lime .v{color:var(--accent2);}
   .dtile .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--accent);box-shadow:0 0 10px var(--accent);width:0;transition:width .9s ease;}
-  .dchip{font-family:'JetBrains Mono';font-size:11px;padding:6px 10px;border-radius:8px;border:1px solid var(--border);color:var(--muted);}
+  .dchip{font-family:var(--f-num);font-size:11px;padding:6px 10px;border-radius:8px;border:1px solid var(--border);color:var(--muted);}
   .dchip b{font-weight:800;margin-right:4px;}
   .dash-empty{display:grid;place-items:center;text-align:center;padding:18px 10px;gap:10px;min-height:160px;}
   /* Контент завод: лента постов read-only, без выделения/удаления smartTable —
@@ -409,9 +413,9 @@
   .cf-open:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft);}
   .cf-open-off{opacity:.35;cursor:default;font-size:11px;}
   .cf-open-off:hover{border-color:var(--border);color:var(--muted);background:none;}
-  .dash-empty .big{font-family:'JetBrains Mono';font-weight:800;font-size:46px;color:var(--muted);opacity:.6;}
+  .dash-empty .big{font-family:var(--f-num);font-weight:800;font-size:46px;color:var(--muted);opacity:.6;}
   .dash-empty .txt{font-size:12.5px;color:var(--muted);max-width:210px;line-height:1.5;}
-  .dash-empty .mini{display:flex;gap:20px;} .dash-empty .mini div{font-family:'JetBrains Mono';font-size:12px;color:var(--muted);} .dash-empty .mini b{display:block;font-size:22px;color:var(--text);margin-bottom:3px;}
+  .dash-empty .mini{display:flex;gap:20px;} .dash-empty .mini div{font-family:var(--f-num);font-size:12px;color:var(--muted);} .dash-empty .mini b{display:block;font-size:22px;color:var(--text);margin-bottom:3px;}
   /* ── Фирменная шапка дашборда (логотип-молния + AXIOM + «борт»-уголки) ── */
   .dbrand-bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:18px 24px;margin-bottom:14px;}
   .dbrand{display:flex;align-items:center;gap:14px;min-width:0;}
@@ -419,18 +423,18 @@
     background:var(--panel);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);
     box-shadow:0 8px 26px -8px color-mix(in srgb,var(--accent) 32%,transparent),inset 0 1px 0 rgba(255,255,255,.05);}
   .dlogo svg{width:36px;height:36px;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--accent) 45%,transparent));}
-  .dwordmark h1{font-family:'Oswald';font-weight:700;font-size:30px;letter-spacing:.42em;text-indent:.42em;color:var(--ink);margin:0;line-height:1.1;}
+  .dwordmark h1{font-family:var(--f-head);font-weight:700;font-size:30px;letter-spacing:.42em;text-indent:.42em;color:var(--ink);margin:0;line-height:1.1;}
   .dwordmark span{display:block;font-size:11.5px;color:var(--muted);letter-spacing:.04em;margin-top:5px;max-width:380px;}
   .dbrand-bar .sp{flex:1;}
-  .dclock{font-family:'JetBrains Mono';font-size:11px;color:var(--muted);text-align:right;}
+  .dclock{font-family:var(--f-num);font-size:11px;color:var(--muted);text-align:right;}
   .dclock b{display:block;color:var(--accent);font-size:15px;font-weight:700;margin-top:2px;}
   .dstrip{display:flex;align-items:center;gap:14px;margin:0 0 16px;flex-wrap:wrap;}
-  .dpill{font-family:'JetBrains Mono';font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;
+  .dpill{font-family:var(--f-num);font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;
     padding:7px 13px;border-radius:8px;color:var(--accent2);background:color-mix(in srgb,var(--accent2) 9%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 38%,transparent);}
-  .dslogan{font-family:'Oswald';font-weight:300;font-size:15px;color:var(--muted);}
+  .dslogan{font-family:var(--f-head);font-weight:300;font-size:15px;color:var(--muted);}
   .dslogan b{color:var(--text);font-weight:500;}
   .dfoot{margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
-    font-family:'JetBrains Mono';font-size:11px;color:var(--muted);}
+    font-family:var(--f-num);font-size:11px;color:var(--muted);}
   .dfoot .sysok{display:inline-flex;align-items:center;gap:7px;color:var(--green);}
   .dfoot .sysok i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 9px var(--green);}
   @media(max-width:960px){.d-sales,.d-mkt,.d-res,.d-cal{grid-column:span 12;}}
@@ -689,11 +693,11 @@
   .wk-col.today{border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent);}
   .wk-hd{padding:8px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;background:var(--panel2);}
   .wk-col.today .wk-hd{color:var(--accent);}
-  .wk-hd span{font-family:'JetBrains Mono',monospace;font-weight:800;font-size:13px;}
+  .wk-hd span{font-family:var(--f-num),monospace;font-weight:800;font-size:13px;}
   .wk-body{padding:6px;flex:1;display:flex;flex-direction:column;gap:5px;overflow-y:auto;max-height:260px;}
   .wk-ev{font-size:11.5px;line-height:1.35;padding:5px 7px;border-radius:6px;background:var(--accent-soft);border-left:3px solid var(--blue);cursor:default;}
   .wk-ev.gcal{background:var(--green-soft);border-left-color:var(--green);}
-  .wk-ev b{font-family:'JetBrains Mono',monospace;display:block;font-size:10.5px;color:var(--muted);font-weight:700;}
+  .wk-ev b{font-family:var(--f-num),monospace;display:block;font-size:10.5px;color:var(--muted);font-weight:700;}
   .wk-empty{font-size:11px;color:var(--faint);text-align:center;padding:10px 0;}
   @media(max-width:900px){.wk-grid{grid-template-columns:repeat(7,minmax(90px,1fr));overflow-x:auto;}}
   /* Цветные точки статуса вместо эмодзи */
@@ -4834,6 +4838,7 @@ function vcfStatus(status){
   return `<span class="tag vf-st-${esc(status||"")}">${esc(VCF_ST[status]||status||"—")}</span>`;
 }
 // Ответы ИИ приходят в markdown: на экране — жирный и заголовки, а не звёздочки.
+function vcfCut(s,n){s=String(s||"");return s.length<=n?s:s.slice(0,n).replace(/\s+\S*$/,"")+"…";}
 function vcfPlain(s){return String(s||"").replace(/\*\*(.+?)\*\*/g,"$1").replace(/^#{1,6}\s*/gm,"").replace(/[*`]/g,"").trim();}
 function vcfMd(s){return esc(s||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,6}\s*(.+)$/gm,"<b>$1</b>").replace(/^\s*[-*]\s+/gm,"• ").replace(/\*/g,"");}
 // Имя ролика человеку, а не имя файла: «video_2026-09-22_16-30-05» → «Свой ролик от 22 сен».
@@ -4977,8 +4982,12 @@ function vcfIdeaToCreate(x,v){
   VCF_TAB="create";if(location.hash!=="#content-video")location.hash="content-video";else viewContentVideo(v);
 }
 // Короткое имя автора идеи: «Dashi Eshiev on Instagram: "…"» → «Dashi Eshiev», текст после двоеточия — суть.
-function ideaSplit(inside){const s=vcfPlain(inside||"").replace(/\s+/g," ").trim();const m=/^(.{2,80}?) on (Instagram|YouTube|TikTok|Threads)[^:]*:\s*"?(.*?)"?$/i.exec(s);
-  return m?{who:m[1].trim(),text:m[3].trim()||s}:{who:"",text:s};}
+function ideaSplit(inside){const s=vcfPlain(inside||"").replace(/\s+/g," ").trim();
+  let m=/^(.{2,80}?) on (Instagram|YouTube|TikTok|Threads)[^:"]*:\s*"?(.*?)"?$/i.exec(s);
+  if(m)return {who:m[1].trim(),text:m[3].trim()||s};
+  m=/^(.{2,80}?) on (Instagram|YouTube|TikTok|Threads)\b\s*(.*)$/i.exec(s);   // «… on Instagram — 550 likes, 46 comments - ник …»
+  if(m){const rest=m[3].replace(/^[—–-]?\s*[\d\s,.KkMм]+likes?,?\s*[\d\s,.KkMм]*comments?\s*[-–—]?\s*\S*\s*/i,"").trim();return {who:m[1].trim(),text:rest||m[1].trim()};}
+  return {who:"",text:s};}
 async function viewContentIdeas(v,inVcf){
   const top=()=>inVcf?vcfTabs():"",bind=()=>{if(inVcf)vcfBindTabs(v);};
   v.innerHTML=top()+`<div class="empty">Читаю идеи из бота…</div>`;bind();
@@ -5508,7 +5517,7 @@ async function viewContentVideo(v){
   // «Что дальше» — один главный шаг. Порядок: опубликовать готовое → одобрить → смонтировать → взять идею → создать.
   const next=active&&active.approved?{t:`«${esc(vcfTitle(active))}» одобрен`,s:"Осталось подготовить карточки публикации для YouTube Shorts и Instagram Reels. Сам ролик никуда не уйдёт без вас.",b:`<button class="primary vf-big vc-publish-pack" data-vseq="${active.sequence}">Подготовить публикацию</button>`}
     :active&&active.local_path?{t:`«${esc(vcfTitle(active))}» ждёт вашей проверки`,s:"Посмотрите MP4 и одобрите. Публикации при этом не будет.",b:`<button class="primary vf-big vc-approve" data-vseq="${active.sequence}">Одобрить ролик</button>`}
-    :waitingJobs.length?{t:`Сценарий готов — нужен смонтированный ролик`,s:esc(jobTopic(waitingJobs[0]).slice(0,160)),b:`<button class="primary vf-big" data-vfupload="${esc(waitingJobs[0].id)}">Загрузить MP4</button>`}
+    :waitingJobs.length?{t:`Сценарий готов — нужен смонтированный ролик`,s:esc(vcfCut(jobTopic(waitingJobs[0]),170)),b:`<button class="primary vf-big" data-vfupload="${esc(waitingJobs[0].id)}">Загрузить MP4</button>`}
     :null;
   const stages=[["discovered","найдено"],["downloaded","загружено"],["rendered","на проверке"],["approved","одобрено"],["published","опубликовано"]];
   const card=x=>{const th=vcfThumb(x);return `<div class="vf-vid" data-vsource="${esc(x.source==="upload"?"upload":"donor")}" data-vstatus="${esc(x.status||"")}">
@@ -5518,7 +5527,7 @@ async function viewContentVideo(v){
         <div class="vf-va">${vcfStatus(x.status)}<span style="flex:1"></span>
           ${x.approved&&!x.published?`<button class="cf-chip vc-publish-pack" data-vseq="${x.sequence}">в публикацию</button>`:!x.approved&&x.local_path?`<button class="cf-chip vc-approve" data-vseq="${x.sequence}">одобрить</button>`:""}
           ${x.source_url?`<a class="cf-chip" href="${esc(x.source_url)}" target="_blank" rel="noopener" title="Открыть исходный ролик">↗</a>`:""}</div></div></div>`;};
-  const jobsHtml=allJobs.slice(0,4).map(x=>`<div class="vf-job"><div style="flex:1;min-width:0"><b>${esc(jobTopic(x).slice(0,140))}</b>
+  const jobsHtml=allJobs.slice(0,4).map(x=>`<div class="vf-job"><div style="flex:1;min-width:0"><b>${esc(vcfCut(jobTopic(x),150))}</b>
       <div class="sub">${x.status==="waiting_mp4"?"Ждёт готовый MP4":x.status==="review_mp4"?"MP4 загружен, ждёт одобрения":esc(x.status||"")}</div></div>
       ${x.status==="waiting_mp4"?`<button class="ghost" data-vfupload="${esc(x.id)}">Загрузить MP4</button>`:""}</div>`).join("");
   v.innerHTML=vcfTabs()+`<div class="dash vf"><div class="dash-grid">
@@ -5536,7 +5545,7 @@ async function viewContentVideo(v){
       <div class="vf-grid" id="vf-grid">${queue.map(card).join("")||'<div class="empty">Роликов пока нет — сделайте первый из идеи.</div>'}</div>
       <label class="vf-drop" id="vf-drop"><input id="vc-upload-file" type="file" accept="video/mp4" hidden>
         <div class="vf-drop-t">Перетащите готовый MP4 сюда <span class="sub">или нажмите, чтобы выбрать файл</span></div><div class="sub" id="vf-drop-f"></div></label>
-      <div class="ttoolbar" style="margin-top:10px"><select id="vc-upload-job" class="cf-date"><option value="">Ролик без сценария</option>${waitingJobs.map(x=>`<option value="${esc(x.id)}">${esc(jobTopic(x).slice(0,90))}</option>`).join("")}</select>
+      <div class="ttoolbar" style="margin-top:10px"><select id="vc-upload-job" class="cf-date"><option value="">Ролик без сценария</option>${waitingJobs.map(x=>`<option value="${esc(x.id)}">${esc(vcfCut(jobTopic(x),90))}</option>`).join("")}</select>
         <input id="vc-upload-title" class="cf-date" placeholder="Название ролика (необязательно)" style="flex:1;min-width:200px"><button id="vc-upload-go" class="primary">Загрузить</button><span class="sub" id="vc-upload-note"></span></div>
     </section>
     <details class="vf-tech" style="grid-column:1/-1"><summary class="sub">Как устроен завод и технические детали</summary>
@@ -5569,7 +5578,7 @@ async function viewContentVideo(v){
     VCF_IDEAS=d.ideas||[];const wait=VCF_IDEAS.filter(x=>x.status==="ждёт"),work=VCF_IDEAS.filter(x=>x.status==="в работе");
     const tab=v.querySelector("#vcf-ideas");if(tab)tab.innerHTML=`Идеи${wait.length?` <span class="vf-cnt">${wait.length}</span>`:""}`;
     v.querySelector("#vf-ideas-sub").textContent=`ждут ${wait.length}${work.length?` · в работе ${work.length}`:""}`;
-    const row=x=>{const t=ideaSplit(x.inside);return `<div class="vf-iq"><div style="flex:1;min-width:0"><div class="vf-iq-t">${esc(t.text.slice(0,110)||"без описания")}</div>
+    const row=x=>{const t=ideaSplit(x.inside);return `<div class="vf-iq"><div style="flex:1;min-width:0"><div class="vf-iq-t">${esc(t.text||"без описания")}</div>
       <div class="sub">${esc(t.who||x.platform||"")} · ${esc(rel(x.added)||x.added)}${x.note?` · ${esc(x.note.slice(0,40))}`:""}</div></div>
       <button class="ghost" data-ideamake="${esc(x.id)}">Сделать ролик</button></div>`;};
     box.innerHTML=`<div class="dash-chh"><h3>Идеи из Telegram</h3><span class="sub">ждут ${wait.length}${work.length?` · в работе ${work.length}`:""}</span></div>`+
@@ -5579,7 +5588,7 @@ async function viewContentVideo(v){
     wire(box);
     if(!next){const t=v.querySelector("#vf-next-t"),ss=v.querySelector("#vf-next-s"),a=v.querySelector("#vf-next-a");
       if(wait.length){const x=wait[0],sp=ideaSplit(x.inside);t.textContent=`В очереди ${wait.length} ${wait.length%10===1&&wait.length%100!==11?"идея":wait.length%10>=2&&wait.length%10<=4&&(wait.length%100<12||wait.length%100>14)?"идеи":"идей"} из Telegram`;
-        ss.innerHTML=`Свежая: «${esc(sp.text.slice(0,120))}»${sp.who?` — ${esc(sp.who)}`:""}`;
+        ss.innerHTML=`Свежая: «${esc(vcfCut(sp.text,130))}»${sp.who?` — ${esc(sp.who)}`:""}`;
         a.innerHTML=`<button class="primary vf-big" data-ideamake="${esc(x.id)}">Сделать ролик из свежей идеи</button><button class="ghost" data-vftab="ideas">Выбрать другую</button>`;
         a.querySelector("[data-ideamake]").onclick=()=>vcfIdeaToCreate(x,v);wire(a);}
       else ss.textContent="Идей в очереди нет — создайте ролик по своей теме.";}
@@ -7578,7 +7587,7 @@ async function loadQuality(){
       <span class="hint" id="q-msg">${d.left?`не разобрано: ${d.left}`:"всё разобрано"}</span>
     </div>
     <div class="hint" style="margin-top:5px">Робот читает по 150 сообщений и смотрит: много ли рекламы, повторяет ли кто-то один и тот же текст, есть ли живое общение и прямые запросы «ищу/посоветуйте». Твой вердикт он не перезаписывает — только предлагает свой.</div>
-    <div id="q-log" class="hint" style="margin-top:6px;display:none;max-height:170px;overflow:auto;white-space:pre-wrap;font-family:'JetBrains Mono',monospace;font-size:11px"></div>`;
+    <div id="q-log" class="hint" style="margin-top:6px;display:none;max-height:170px;overflow:auto;white-space:pre-wrap;font-family:var(--f-num),monospace;font-size:11px"></div>`;
   $("#q-run").onclick=async()=>{
     const b=$("#q-run"),m=$("#q-msg"),lg=$("#q-log");
     const lim=+$("#q-limit").value||50;

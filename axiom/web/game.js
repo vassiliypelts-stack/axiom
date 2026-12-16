@@ -32,7 +32,7 @@
   .gm-pipe .gm-tbl td{padding:5px 8px}
   .gm-pw td:first-child{color:var(--red,#c0392b)}.gm-pw .gm-bar>i{background:var(--red,#c0392b)!important}.gm-card[data-card=cal]{--c:var(--c-disc)}.gm-card[data-card=refl]{--c:var(--c-deal)}
   .gm-card h3 .sp{flex:1}
-  .gm-cols{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.9fr) minmax(260px,1fr);grid-template-areas:"l c r";gap:14px;align-items:start}
+  .gm-cols{display:grid;grid-template-columns:minmax(380px,1.3fr) minmax(0,1.8fr) minmax(250px,.9fr);grid-template-areas:"l c r";gap:14px;align-items:start}
   .gm-col{display:flex;flex-direction:column;gap:14px;min-width:0}
   .gm-col.c{grid-area:c}.gm-col.l{grid-area:l}.gm-col.r{grid-area:r}
   @media (max-width:1250px){.gm-cols{grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);grid-template-areas:"c l" "c r"}}
@@ -229,6 +229,38 @@
   .gm-prog .last{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
   .gm-st.warn{color:color-mix(in srgb,var(--c-disc) 72%,var(--text));border-color:color-mix(in srgb,var(--c-disc) 50%,transparent);background:color-mix(in srgb,var(--c-disc) 10%,transparent);font-weight:600}
   .gm-tile .s.bad{color:var(--red,#c0392b);font-weight:600}
+  /* Сегодня: слева «Следующий шаг» с кольцом дня, справа три компактные цифры месяца */
+  .gm-hero{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(250px,1fr);gap:14px;align-items:stretch}
+  .gm-hero .gm-top{grid-template-columns:1fr;gap:8px}
+  .gm-hero .gm-tile{padding:10px 14px}
+  .gm-hero .gm-tile .v{font-size:20px}
+  .gm-hero .gm-tile .gm-bar{margin-top:6px}
+  @media (max-width:900px){.gm-hero{grid-template-columns:1fr}.gm-hero .gm-top{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
+  .gm-next .hd{align-items:center;gap:14px;margin-bottom:4px}
+  .gm-next .ttl{display:flex;flex-direction:column;gap:2px}
+  .gm-ring{position:relative;width:64px;height:64px;flex:none}
+  .gm-ring svg{width:64px;height:64px;transform:rotate(-90deg)}
+  .gm-ring circle{fill:none;stroke-width:7}
+  .gm-ring .bg{stroke:var(--panel2)}
+  .gm-ring .fg{stroke:var(--c-day);stroke-linecap:round;transition:stroke-dashoffset .5s ease-out}
+  .gm-ring.ok .fg{stroke:var(--c-money)}
+  .gm-ring>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+  .gm-ring b{font-size:15px;font-variant-numeric:tabular-nums}
+  .gm-ring small{font-size:10.5px;color:var(--gm-mut);font-variant-numeric:tabular-nums}
+  /* Меньше крика: подписи обычным регистром, карточки цифр без градиентов и цветных рамок */
+  .gm .gm-tile .k,.gm .gm-tbl th,.gm .gm-sub,.gm .gm-blk,.gm .gm-tbl tr.gm-grp td,.gm .gm-fh,.gm .gm-loghd,.gm-banner b{text-transform:none;letter-spacing:0;font-weight:600}
+  .gm .gm-tile{background:var(--panel);border-top:1px solid var(--border);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .gm .gm-tile .k{display:flex;align-items:center;gap:6px}
+  .gm .gm-tile .k::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
+  .gm-banner{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 5%,var(--panel))}
+  /* Строка задачи под клавиатурой (J/K) и плавное зачёркивание по галочке */
+  .gm-task.kf{outline:2px solid color-mix(in srgb,var(--c-day) 60%,transparent);outline-offset:2px;border-radius:6px}
+  .gm-task .tx{transition:color .2s,opacity .2s}
+  .gm-task.ticking .tx{text-decoration:line-through;color:var(--gm-mut)}
+  .gm-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:#1f2937;color:#fff;border-radius:10px;padding:11px 14px 11px 18px;display:flex;gap:16px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:10001;font-size:14px;transition:transform .2s ease-out,opacity .2s ease-out;pointer-events:none}
+  .gm-toast.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
+  .gm-toast button{background:none;border:0;color:#93c5fd;font-weight:700;font-size:14px;cursor:pointer;padding:4px 6px}
+  @media (prefers-reduced-motion:reduce){.gm-toast,.gm-ring .fg,.gm-task .tx{transition:none}}
   /* Воронки проектов — одной таблицей: строки — проекты, столбцы — этапы, цвет — сколько дошло, красное — узкое место */
   .gm-pm-wrap{overflow-x:auto}
   .gm-pm-wrap+.gm-pm-wrap{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
@@ -251,6 +283,65 @@
   const post = (u, b) => fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b)})
     .then(r => r.json()).then(d => { if (d.error) throw new Error(d.error); return d; });
   let DAY = null;
+  const onGame = () => (location.hash || '#game').startsWith('#game');
+
+  // «… · Отменить» внизу экрана, как в Gmail: действие сразу, ошибку можно откатить 5 секунд.
+  // Новый тост досрочно подтверждает предыдущий.
+  let TOAST = null;
+  function toast(text, onUndo, onCommit, ms = 5000) {
+    if (TOAST) { clearTimeout(TOAST.t); const c = TOAST.commit; TOAST = null; if (c) c(); }
+    let el = document.getElementById('gm-toast');
+    if (!el) { el = document.createElement('div'); el.id = 'gm-toast'; el.className = 'gm-toast';
+      el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    el.innerHTML = `<span>${esc2(text)}</span>${onUndo ? '<button>Отменить</button>' : ''}`;
+    requestAnimationFrame(() => el.classList.add('on'));
+    const cur = TOAST = {commit: onCommit, t: setTimeout(() => {
+      if (TOAST !== cur) return; TOAST = null; el.classList.remove('on'); if (onCommit) onCommit(); }, ms)};
+    const u = el.querySelector('button');
+    if (u) u.onclick = () => { if (TOAST !== cur) return; clearTimeout(cur.t); TOAST = null; el.classList.remove('on'); onUndo(); };
+  }
+  // Галочка: строка зачёркивается сразу, сервер сохраняет в фоне, внизу — «Засчитано +5 · Отменить».
+  function tickTask(x, b, reload, fail) {
+    const id = +x.dataset.tdone, on = x.checked;
+    document.querySelectorAll(`[data-tdone="${id}"]`).forEach(c => { c.checked = on; const r = c.closest('.gm-task'); if (r) r.classList.toggle('ticking', on); });
+    post('/api/game/task', {day: b.day, id, done: on}).then(d => {
+      if (onGame()) reload(d);
+      if (!on) return;
+      const t = (d.tasks || []).find(q => q.id === id), a = t && (d.actions || []).find(q => q.key === t.key);
+      toast(a ? `Засчитано: ${SHORT[a.key] || a.title} +${(Math.round(a.points * 10) / 10).toLocaleString('ru-RU')}` : 'Задача выполнена',
+        () => post('/api/game/task', {day: b.day, id, done: false}).then(r => { if (onGame()) reload(r); }).catch(fail));
+    }).catch(e => { document.querySelectorAll(`[data-tdone="${id}"]`).forEach(c => { c.checked = !on; const r = c.closest('.gm-task'); if (r) r.classList.remove('ticking'); }); fail(e); });
+  }
+  // Удаление без «Вы уверены?»: строка пропадает сразу, на сервер уходит через 5 секунд, если не нажали «Отменить».
+  function deleteTask(id, b, reload, fail) {
+    const rows = [...document.querySelectorAll(`[data-tdone="${id}"], [data-tdel="${id}"]`)].map(q => q.closest('.gm-task')).filter(Boolean);
+    rows.forEach(r => r.style.display = 'none');
+    toast('Задача удалена', () => rows.forEach(r => r.style.display = ''),
+      () => post('/api/game/task', {day: b.day, id, delete: true}).then(d => { if (onGame()) reload(d); }).catch(fail));
+  }
+  // Клавиатура, как в Gmail: J/K — по задачам, X — выполнено, Enter — «▶ Старт».
+  function bindKeys() {
+    if (window.__gmKeys) return; window.__gmKeys = true;
+    document.addEventListener('keydown', e => {
+      if (!onGame() || e.ctrlKey || e.metaKey || e.altKey || !['KeyJ', 'KeyK', 'KeyX', 'Enter'].includes(e.code)) return;
+      const tg = e.target;
+      if (tg && tg.closest && tg.closest('input:not([type=checkbox]),textarea,select,[contenteditable],.gm-modal,.gm-pick,#navsearch')) return;
+      if (document.querySelector('.gm-modal,.gm-pick,#navsearch')) return;
+      const rows = [...document.querySelectorAll('#view [data-next] .gm-task, #view .gm-card[data-card=tasks]:not(.collapsed) .gm-task')]
+        .filter(r => r.querySelector('[data-tdone]') && r.offsetParent);
+      if (!rows.length) return;
+      let i = rows.findIndex(r => r.classList.contains('kf'));
+      if (e.code === 'KeyJ' || e.code === 'KeyK') {
+        e.preventDefault(); rows.forEach(r => r.classList.remove('kf'));
+        i = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (e.code === 'KeyJ' ? 1 : -1)));
+        rows[i].classList.add('kf'); rows[i].scrollIntoView({block: 'nearest', behavior: 'smooth'}); return;
+      }
+      if (i < 0) return;
+      e.preventDefault();
+      if (e.code === 'KeyX') { const c = rows[i].querySelector('[data-tdone]'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
+      else { const g = rows[i].querySelector('[data-tstart]'); if (g) g.click(); }
+    });
+  }
 
   function addDays(d, n) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
   function dayLabel(d) { return new Date(d + 'T12:00:00').toLocaleDateString('ru-RU', {weekday:'short', day:'numeric', month:'long'}); }
@@ -259,6 +350,7 @@
     if (!document.getElementById('gm-style')) {
       const st = document.createElement('style'); st.id = 'gm-style'; st.textContent = STYLE; document.head.appendChild(st);
     }
+    bindKeys();
     const b = await fetch('/api/game/board' + (DAY ? '?day=' + DAY : '')).then(r => r.json());
     if (b.error) throw new Error(b.error);
     render(v, b);
@@ -434,15 +526,19 @@
         ${canStart(t) ? `<button class="go ${t.progress ? 'busy' : ''}" data-tstart="${t.id}">${t.progress ? '● в работе' : '▶ Старт'}</button>` : ''}
         ${a ? `<span class="pt">+${fmtPts(a.points)}</span>` : ''}</div>`;
     const ptsLeft = Math.max(0, b.norm - b.points);
+    // Кольцо дня — главный показатель экрана: сколько баллов из нормы уже есть.
+    const C = 2 * Math.PI * 26, ring = `<div class="gm-ring ${b.closed ? 'ok' : ''}" title="${fmtPts(b.points)} из ${fmtPts(b.norm)} баллов${b.closed ? ' · день закрыт' : ''}">
+        <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="bg"/><circle cx="32" cy="32" r="26" class="fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
+        <div><b>${pct}%</b><small>${fmtPts(b.points)}/${fmtPts(b.norm)}</small></div></div>`;
     const nextHtml = !isToday ? '' : `<div class="gm-next ${!reqLeft && !openNext.length ? 'ok' : ''}" data-next>
-      <div class="hd"><b>Следующий шаг</b><span class="sp"></span>
-        <span class="left">${reqLeft ? `обязательных осталось <b>${reqLeft}</b> · ` : ''}до нормы <b>${fmtPts(ptsLeft)}</b> ${ptsLeft ? 'баллов' : '— норма набрана'}</span></div>
+      <div class="hd">${ring}<div class="ttl"><b>Следующий шаг</b>
+        <span class="left">${reqLeft ? `обязательных осталось <b>${reqLeft}</b> · ` : ''}до нормы <b>${fmtPts(ptsLeft)}</b> ${ptsLeft ? 'баллов' : '— норма набрана'}</span></div></div>
       ${openNext.length ? openNext.slice(0, 3).map(nextRow).join('')
         : `<div class="empty">${reqLeft ? 'Открытых задач нет — впишите, с кем сделать обязательное.' : '✅ Обязательные выполнены. Закройте день итогами.'}</div>`}
       <div class="ft">${openNext.length > 3 ? `<span>ещё ${openNext.length - 3} в «Задачах на сегодня»</span>` : ''}
         ${emptySlots ? `<button data-goto="tasks">Вписать пустые строки · ${emptySlots}</button>` : ''}
         ${!reqLeft && !openNext.length ? '<button data-goto="refl">Итоги дня</button>' : ''}
-        <span class="sp"></span><span>Галочка сама засчитывает действие в «План дня»</span></div></div>`;
+        <span class="sp"></span><span title="J / K — вверх-вниз по задачам · X — выполнено · Enter — «Старт»">Галочка сама засчитывает действие в «План дня» · клавиши J K X</span></div></div>`;
     // финансовый баланс
     const fin = b.finance || {items: [], totals: {}};
     const FK = [['need', 'Потребности'], ['oblig', 'Обязательства'], ['debt', 'Долги'], ['owed', 'Мне должны']];
@@ -463,17 +559,16 @@
       <div class="gm-nav"><button data-nav="-1">‹</button><b style="min-width:170px;text-align:center">${dayLabel(b.day)}</b><button data-nav="1" ${isToday ? 'disabled' : ''}>›</button>
         ${isToday ? '' : '<button data-nav="0">Сегодня</button>'}<span style="flex:1"></span>${localStorage.getItem('gm-layout') ? '<button data-relayout title="вернуть окна на места по умолчанию">Вернуть расстановку</button>' : ''}${status}</div>
 
+      <div class="${isToday ? 'gm-hero' : ''}">${nextHtml}
       <div class="gm-top">
-        <div class="gm-tile c-day"><div class="k">Выполнение дня</div><div class="v">${pct}%</div><div class="s">${fmtPts(b.points)} из ${fmtPts(b.norm)} баллов</div>
-          <div class="gm-bar"><i style="width:${pct}%;${b.closed ? 'background:var(--green)' : ''}"></i></div></div>
+        ${isToday ? '' : `<div class="gm-tile c-day"><div class="k">Выполнение дня</div><div class="v">${pct}%</div><div class="s">${fmtPts(b.points)} из ${fmtPts(b.norm)} баллов</div>
+          <div class="gm-bar"><i style="width:${pct}%;${b.closed ? 'background:var(--green)' : ''}"></i></div></div>`}
         <div class="gm-tile c-money"><div class="k">Деньги месяца</div><div class="v">${rub(m.in)}</div><div class="s">из ${rub(plan.money_goal)}${plan.money_goal ? (m.gap > 0 ? ` · отставание ${rub(m.gap)}` : ' · по графику') : ''}</div>
           ${balance < 0 ? `<div class="s bad" title="Обязательные платежи месяца минус «пришло» и «мне должны» — подробно в окне «Финансовый баланс»">не хватает ${rub(-balance)} на обязательное</div>` : ''}
           <div class="gm-bar"><i style="width:${mPct}%;background:var(--green)"></i><b style="left:${pacePct}%" title="где нужно быть сегодня по графику"></b></div></div>
         <div class="gm-tile c-deal"><div class="k">Сделки месяца</div><div class="v">${dealsGot} <span class="gm-of">из ${dealsPlan}</span></div><div class="s">нужно ${rub(m.per_day_needed)} в день до конца месяца</div></div>
         <div class="gm-tile c-disc"><div class="k">Дисциплина</div><div class="v">${b.closed_days} <span class="gm-of">из ${b.work_days} дн.</span></div><div class="s">серия ${b.streak} дн. подряд · баллов за месяц ${fmtPts(b.month_points)}</div></div>
-      </div>
-
-      ${nextHtml}
+      </div></div>
 
       ${p && (p.better || p.tomorrow) && isToday ? `<div class="gm-banner"><b>Решение вчерашнего дня</b>${p.tomorrow ? `<div>${esc2(p.tomorrow)}</div>` : ''}${p.better ? `<div class="gm-hint">Что улучшить: ${esc2(p.better)}</div>` : ''}</div>` : ''}
 
@@ -550,8 +645,7 @@
     wireTasks(v, b, reload, fail);
     const nx = v.querySelector('[data-next]');
     if (nx) {
-      nx.querySelectorAll('[data-tdone]').forEach(x => x.onchange = () =>
-        post('/api/game/task', {day: b.day, id: +x.dataset.tdone, done: x.checked}).then(reload).catch(fail));
+      nx.querySelectorAll('[data-tdone]').forEach(x => x.onchange = () => tickTask(x, b, reload, fail));
       nx.querySelectorAll('[data-tstart]').forEach(x => x.onclick = () => startDialog(+x.dataset.tstart, reload));
       nx.querySelectorAll('[data-goto]').forEach(x => x.onclick = () => {
         const card = v.querySelector(`.gm-card[data-card="${x.dataset.goto}"]`); if (!card) return;
@@ -700,14 +794,10 @@
     inp.addEventListener('input', () => { if (!keyTouched) sel.value = guessKey(inp.value, b.actions); });
     const getP = attachMention(inp, box.querySelector('[data-ac]'), () => save(inp, sel.value, getP));
     box.querySelector('[data-tadd]').onclick = () => save(inp, sel.value, getP);
-    box.querySelectorAll('[data-tdone]').forEach(x => x.onchange = () =>
-      post('/api/game/task', {day: b.day, id: +x.dataset.tdone, done: x.checked}).then(reload).catch(fail));
+    box.querySelectorAll('[data-tdone]').forEach(x => x.onchange = () => tickTask(x, b, reload, fail));
     box.querySelectorAll('[data-tkeyset]').forEach(x => x.onchange = () =>
       post('/api/game/task', {day: b.day, id: +x.dataset.tkeyset, key: x.value}).then(reload).catch(fail));
-    box.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () => {
-      const tx = x.closest('.gm-task').querySelector('.tx');
-      if (!confirm('Удалить задачу?\n\n' + (tx ? tx.textContent.trim().slice(0, 140) : ''))) return;
-      post('/api/game/task', {day: b.day, id: +x.dataset.tdel, delete: true}).then(reload).catch(fail); });
+    box.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () => deleteTask(+x.dataset.tdel, b, reload, fail));
     box.querySelectorAll('[data-tstart]').forEach(x => x.onclick = () => startDialog(+x.dataset.tstart, reload));
   }
 

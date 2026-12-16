@@ -240,6 +240,9 @@
   @media (max-width:900px){.gm-hero{grid-template-columns:1fr}.gm-hero .gm-top{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
   .gm-next .hd{align-items:center;gap:14px;margin-bottom:4px}
   .gm-next .ttl{display:flex;flex-direction:column;gap:2px}
+  .gm-next .hd{flex-wrap:nowrap}.gm-next .ttl{min-width:0}
+  @media (max-width:600px){.gm-task .ak{width:auto;padding:2px 6px;font-size:11px}.gm-task{gap:7px}.gm-task .n{display:none}
+    .gm-ring,.gm-ring svg{width:52px;height:52px}.gm-ring b{font-size:13px}.gm-next .ft>span:last-child{display:none}}
   .gm-ring{position:relative;width:64px;height:64px;flex:none}
   .gm-ring svg{width:64px;height:64px;transform:rotate(-90deg)}
   .gm-ring circle{fill:none;stroke-width:7}

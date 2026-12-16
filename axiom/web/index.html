@@ -4986,7 +4986,9 @@ function ideaSplit(inside){const s=vcfPlain(inside||"").replace(/\s+/g," ").trim
   let m=/^(.{2,80}?) on (Instagram|YouTube|TikTok|Threads)[^:"]*:\s*"?(.*?)"?$/i.exec(s);
   if(m)return {who:m[1].trim(),text:m[3].trim()||s};
   m=/^(.{2,80}?) on (Instagram|YouTube|TikTok|Threads)\b\s*(.*)$/i.exec(s);   // «… on Instagram — 550 likes, 46 comments - ник …»
-  if(m){const rest=m[3].replace(/^[—–-]?\s*[\d\s,.KkMм]+likes?,?\s*[\d\s,.KkMм]*comments?\s*[-–—]?\s*\S*\s*/i,"").trim();return {who:m[1].trim(),text:rest||m[1].trim()};}
+  if(m){const rest=m[3].replace(/^[—–-]?\s*[\d\s,.KkMм]+likes?,?\s*[\d\s,.KkMм]*comments?\s*[-–—]?\s*\S*\s*/i,"")
+      .replace(/^on\s+\w+\s+\d{1,2},?\s+\d{4}\s*:?\s*/i,"").replace(/^["«]|["»]$/g,"").trim();
+    return {who:m[1].trim(),text:rest||m[1].trim()};}
   return {who:"",text:s};}
 async function viewContentIdeas(v,inVcf){
   const top=()=>inVcf?vcfTabs():"",bind=()=>{if(inVcf)vcfBindTabs(v);};

@@ -232,6 +232,8 @@
   /* Сегодня: слева «Следующий шаг» с кольцом дня, справа три компактные цифры месяца */
   .gm-hero{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(250px,1fr);gap:14px;align-items:stretch}
   .gm-hero .gm-top{grid-template-columns:1fr;gap:8px}
+  .gm-hero .gm-next{display:flex;flex-direction:column}
+  .gm-hero .gm-next .ft{margin-top:auto;padding-top:8px}
   .gm-hero .gm-tile{padding:10px 14px}
   .gm-hero .gm-tile .v{font-size:20px}
   .gm-hero .gm-tile .gm-bar{margin-top:6px}
@@ -265,7 +267,7 @@
   .gm-pm-wrap{overflow-x:auto}
   .gm-pm-wrap+.gm-pm-wrap{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
   .gm-pm{width:100%;border-collapse:separate;border-spacing:2px;font-size:13px;table-layout:fixed}
-  .gm-pm th{font-size:11px;font-weight:600;color:var(--gm-mut);text-align:center;padding:4px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gm-pm th{text-transform:none;letter-spacing:0;font-size:11.5px;font-weight:600;color:var(--gm-mut);text-align:center;padding:4px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .gm-pm th:first-child{text-align:left;width:31%}
   .gm-pm td{text-align:center;padding:5px 1px;border-radius:6px;font-variant-numeric:tabular-nums}
   .gm-pm td b{display:block;font-size:14px}

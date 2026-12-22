@@ -5059,7 +5059,7 @@ async function trDonors(v,shell){
 // ---------------------------------------------------- идеи (очередь на производство)
 /* ===== Контент-завод: единый экран (Дашборд · Доноры · Тренды · Производство) ===== */
 const CHUB_PN={youtube:"YouTube",instagram:"Instagram",threads:"Threads",tg:"Telegram",tiktok:"TikTok",vk:"VK"};
-const CHUB_BASE=["youtube","instagram","threads","tg"];
+const CHUB_BASE=["youtube","instagram","threads","tg","tiktok","vk"];
 const CHUB=(()=>{const d={tab:"dash",plat:[],period:"month",fmt:"all",hide:true,tsort:"spike",dsort:"spike",theme:"",prod:"ideas"};try{return Object.assign(d,JSON.parse(localStorage.getItem("axiom_chub_f")||"{}"));}catch(e){return d;}})();
 let CHUB_D={vs:null,rm:null,tr:null,dn:null,id:null},CHUB_OPEN="";
 const chubSave=()=>{try{localStorage.setItem("axiom_chub_f",JSON.stringify(CHUB));}catch(e){}};

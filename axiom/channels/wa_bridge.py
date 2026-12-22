@@ -41,6 +41,7 @@ from voice import notes as voice_notes
 from channels.telegram import (
     _contact_dict,
     _default_slots,
+    _slots_for,
     _first_message_parts,
     _history_for_agent,
     _is_dangling,
@@ -373,7 +374,7 @@ def reply(req: ReplyReq) -> JSONResponse:
         return JSONResponse({"skip": "вне рабочих часов кампании"})
 
     try:
-        r = generate_reply(history, _default_slots(), contact_info, opener, campaign_prompt,
+        r = generate_reply(history, _slots_for(contact), contact_info, opener, campaign_prompt,
                            extra_context, False, kps, camp["id"] if camp else None)
     except Exception as e:  # noqa: BLE001
         from channels.telegram import _notify_agent_down

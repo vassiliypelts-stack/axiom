@@ -80,6 +80,17 @@ def _default_slots() -> list[str]:
     return [f"{d1:%d.%m} в 11:00", f"{d1:%d.%m} в 16:00", f"{d2:%d.%m} в 12:00"]
 
 
+def _slots_for(contact) -> list[str]:
+    """Окна для встречи: личные окна контакта (contacts.agent_slots, по одному в строке —
+    их задал Василий, напр. на нетворкинге), иначе общая заглушка."""
+    try:
+        raw = contact["agent_slots"] if "agent_slots" in contact.keys() else None
+    except Exception:  # noqa: BLE001
+        raw = None
+    own = [x.strip() for x in str(raw or "").splitlines() if x.strip()]
+    return own or _default_slots()
+
+
 def _parse_raw_hostport(raw: str) -> dict | None:
     """Сырой прокси БЕЗ scheme:// — так отдают многие панели (lzt.market и т.п.):
     «host:port:user:pass», «host:port» или «user:pass@host:port». Раньше такое тихо
@@ -956,7 +967,7 @@ async def _agent_reply(event, contact_id: int, username: str | None,
 
     try:
         reply = await asyncio.to_thread(
-            generate_reply, messages, _default_slots(), contact_info, opener, campaign_prompt,
+            generate_reply, messages, _slots_for(contact), contact_info, opener, campaign_prompt,
             extra_context, bool(kp_path), kps, camp["id"] if camp else None,
             # Список голосовых показываем агенту, только когда порог кампании уже
             # пройден: иначе это лишние токены в каждой реплике диалога. Намерение

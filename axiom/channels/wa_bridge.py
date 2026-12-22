@@ -211,6 +211,16 @@ def wa_outbox_done(d: OutboxDone) -> JSONResponse:
         if not r:
             return JSONResponse({"ok": False, "error": "нет такой строки"})
         cid, contact_id, acc_id = r["campaign_id"], r["contact_id"], r["account_id"]
+        if not contact_id:
+            # Служебное уведомление владельцу (contact_id=0): в CRM не пишем.
+            if d.result == "sent":
+                conn.execute("UPDATE wa_outbox SET status='sent', sent_at=datetime('now'), "
+                             "error=NULL WHERE id=?", (d.id,))
+            else:
+                conn.execute("UPDATE wa_outbox SET status=?, error=? WHERE id=?",
+                             ("no_wa" if d.result == "no_wa" else "failed",
+                              (d.error or "")[:300], d.id))
+            return JSONResponse({"ok": True})
         if d.result == "sent":
             conn.execute("UPDATE wa_outbox SET status='sent', sent_at=datetime('now'), "
                          "error=NULL WHERE id=?", (d.id,))

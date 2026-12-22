@@ -841,7 +841,24 @@ async def jarvis_notify_dm(data: dict = Body(...)) -> JSONResponse:
         await notify._send_to_owner(sender_id, target, text[:3500], "Джарвис: напоминание", 0)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)[:200]}, status_code=500)
-    return JSONResponse({"ok": True})
+    # WhatsApp: тот же текст на личный номер владельца (913) с живого собственного
+    # номера (по умолчанию 988). Через очередь моста, без записи в CRM (contact_id=0).
+    wa_queued = False
+    try:
+        with database.get_conn() as conn:
+            wa_to = database.get_setting(conn, "jarvis_dm_wa_target", "") or "+79137876067"
+            wa_from = int(database.get_setting(conn, "jarvis_dm_wa_sender_id", "") or 5)
+            digits = "".join(ch for ch in wa_to if ch.isdigit())
+            acc = conn.execute("SELECT wa_state FROM accounts WHERE id=?", (wa_from,)).fetchone()
+            if acc and acc["wa_state"] == "open" and len(digits) >= 10:
+                conn.execute(
+                    "INSERT INTO wa_outbox (campaign_id, contact_id, account_id, phone, parts, is_test) "
+                    "VALUES (NULL,0,?,?,?,1)",
+                    (wa_from, digits, json.dumps([text[:3500]], ensure_ascii=False)))
+                wa_queued = True
+    except Exception:  # noqa: BLE001
+        pass
+    return JSONResponse({"ok": True, "wa_queued": wa_queued})
 
 
 @router.post("/api/game/month")

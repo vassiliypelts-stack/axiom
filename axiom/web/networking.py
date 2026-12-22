@@ -254,3 +254,54 @@ def google_auth(request: Request):
         return JSONResponse({"error": "нет google_credentials.json"}, status_code=503)
     origin = str(request.base_url).rstrip("/")
     return RedirectResponse(gcw.auth_url(origin), status_code=302)
+
+
+_CONNECT_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Google Контакты — подключение</title>
+<body style="font:16px system-ui;max-width:640px;margin:30px auto;padding:0 16px">
+<h2>Подключить запись в Google Контакты</h2>
+<p><b>Шаг 1.</b> Нажмите кнопку — откроется Google. Выберите свой аккаунт и нажмите «Разрешить».</p>
+<p><button id=go style="font-size:18px;padding:10px 18px">1. Открыть Google</button></p>
+<p><b>Шаг 2.</b> Потом откроется пустая страница с ошибкой («сайт недоступен») — это нормально.
+Нажмите на адресную строку браузера, выделите весь адрес (он начинается с <code>http://localhost</code>) и скопируйте.</p>
+<p><b>Шаг 3.</b> Вставьте адрес сюда и нажмите кнопку:</p>
+<p><input id=u style="width:100%;font-size:16px;padding:8px" placeholder="http://localhost:8765/?state=...&code=..."></p>
+<p><button id=fin style="font-size:18px;padding:10px 18px">2. Готово</button></p>
+<p id=msg style="font-weight:bold"></p>
+<script>
+const m=document.getElementById('msg');
+document.getElementById('go').onclick=async()=>{
+  const r=await fetch('/api/networking/google/connect',{method:'POST'});const j=await r.json();
+  if(j.url){window.open(j.url,'_blank');m.textContent='Открыл Google в новой вкладке.';}else m.textContent=j.error||'Ошибка';};
+document.getElementById('fin').onclick=async()=>{
+  const r=await fetch('/api/networking/google/connect/finish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.getElementById('u').value})});
+  const j=await r.json();m.textContent=j.ok?'Готово! Google Контакты подключены.':(j.error||'Ошибка');};
+</script>"""
+
+
+@router.get("/api/networking/google/connect")
+def google_connect_page():
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(_CONNECT_PAGE)
+
+
+@router.post("/api/networking/google/connect")
+def google_connect():
+    from integrations import google_contacts_write as gcw
+    if not gcw.enabled():
+        return JSONResponse({"error": "нет google_credentials.json"}, status_code=503)
+    try:
+        return JSONResponse({"url": gcw.local_auth_start()})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+@router.post("/api/networking/google/connect/finish")
+async def google_connect_finish(request: Request):
+    from integrations import google_contacts_write as gcw
+    try:
+        payload = await request.json()
+        gcw.local_auth_finish(str(payload.get("url") or ""))
+        return JSONResponse({"ok": True})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=400)

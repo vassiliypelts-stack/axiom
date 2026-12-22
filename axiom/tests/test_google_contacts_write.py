@@ -83,3 +83,38 @@ class RedirectAndStateTest(unittest.TestCase):
         self.assertTrue(gcw.state_ok(st))
         self.assertFalse(gcw.state_ok("gcontacts"))
         self.assertFalse(gcw.state_ok(st[:-1] + ("0" if st[-1] != "0" else "1")))
+
+
+class LocalFlowTest(unittest.TestCase):
+    def test_start_and_finish(self):
+        from integrations import google_contacts_write as gcw
+        flow = MagicMock()
+        flow.code_verifier = "ver"
+        flow.authorization_url.return_value = ("https://accounts.google.com/x", "s")
+        flow.credentials.refresh_token = "rt"
+        flow.credentials.to_json.return_value = "{}"
+        import tempfile
+        tmp = Path(tempfile.mkdtemp()) / "t.json"
+        with patch.object(gcw, "_local_flow", return_value=flow), \
+             patch.object(gcw, "_local_redirect", return_value="http://localhost:8765/"), \
+             patch.object(gcw, "TOKEN_FILE", tmp):
+            url = gcw.local_auth_start()
+            self.assertTrue(url.startswith("https://accounts.google.com"))
+            state = next(iter(gcw._pending))
+            gcw.local_auth_finish("http://localhost:8765/?state=%s&code=%s" % (state, "c" * 30))
+            self.assertTrue(tmp.exists())
+            self.assertNotIn(state, gcw._pending)
+            with self.assertRaises(RuntimeError):
+                gcw.local_auth_finish("http://localhost:8765/?state=zzz&code=" + "c" * 30)
+
+    def test_no_refresh_token(self):
+        from integrations import google_contacts_write as gcw
+        flow = MagicMock()
+        flow.code_verifier = "v"
+        flow.authorization_url.return_value = ("u", "s")
+        flow.credentials.refresh_token = None
+        with patch.object(gcw, "_local_flow", return_value=flow), \
+             patch.object(gcw, "_local_redirect", return_value="http://localhost:8765/"):
+            gcw.local_auth_start()
+            with self.assertRaises(RuntimeError):
+                gcw.local_auth_finish("http://localhost:8765/?code=" + "c" * 30)

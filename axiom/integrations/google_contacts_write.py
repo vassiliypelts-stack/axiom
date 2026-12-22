@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import os
 import re
 import secrets
+import threading
 import time
 from pathlib import Path
 
@@ -93,6 +96,66 @@ def auth_url(origin: str = "") -> str:
     # Google вернёт «Scope has changed» при обновлении.
     url, _ = _flow(origin, make_state()).authorization_url(access_type="offline", prompt="consent")
     return url
+
+
+# --- Вход через localhost (как в google_contacts.py: у этого клиента он уже работал) ---
+# Google принимает http-адрес только для localhost. Оператор даёт согласие в своём
+# браузере, страница localhost не откроется — он копирует адрес из адресной строки и
+# вставляет в пульт. PKCE-проверка и state остаются на сервере.
+_pending: dict = {}
+_pending_lock = threading.Lock()
+
+
+def _local_redirect() -> str:
+    from integrations import google_contacts as gc
+    try:
+        data = json.loads(Path(config.GOOGLE_CREDENTIALS_FILE).read_text(encoding="utf-8-sig"))
+        for key in ("web", "installed"):
+            for uri in (data.get(key) or {}).get("redirect_uris") or []:
+                if uri.startswith(("http://localhost", "http://127.0.0.1")):
+                    return uri
+    except Exception:  # noqa: BLE001
+        pass
+    return gc.LOGIN_REDIRECT
+
+
+def _local_flow(redirect: str, **kwargs):
+    from google_auth_oauthlib.flow import Flow
+    os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
+    return Flow.from_client_secrets_file(config.GOOGLE_CREDENTIALS_FILE, scopes=SCOPES,
+                                         redirect_uri=redirect, **kwargs)
+
+
+def local_auth_start() -> str:
+    redirect = _local_redirect()
+    state = secrets.token_urlsafe(24)
+    flow = _local_flow(redirect, state=state, autogenerate_code_verifier=True)
+    url, _ = flow.authorization_url(access_type="offline", prompt="consent")
+    with _pending_lock:
+        now = time.time()
+        for key in [k for k, v in _pending.items() if v["expires"] < now]:
+            del _pending[key]
+        _pending[state] = dict(verifier=flow.code_verifier, redirect=redirect, expires=now + 15 * 60)
+    return url
+
+
+def local_auth_finish(pasted: str) -> None:
+    from integrations import google_contacts as gc
+    code, state = gc.parse_return(pasted)
+    with _pending_lock:
+        if not state and _pending:
+            state = max(_pending, key=lambda k: _pending[k]["expires"])
+        pending = _pending.pop(state, None)
+    if not pending or pending["expires"] < time.time():
+        raise RuntimeError("Ссылка на вход устарела. Начните заново.")
+    flow = _local_flow(pending["redirect"], state=state, code_verifier=pending["verifier"])
+    try:
+        flow.fetch_token(code=code)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError("Google не принял код (он одноразовый, живёт несколько минут). Начните заново.") from exc
+    if not flow.credentials.refresh_token:
+        raise RuntimeError("Google не выдал постоянный доступ. Отзовите доступ на myaccount.google.com/permissions и начните заново.")
+    TOKEN_FILE.write_text(flow.credentials.to_json(), encoding="utf-8")
 
 
 def finish_auth(code: str, origin: str = "") -> None:

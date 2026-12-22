@@ -62,3 +62,24 @@ class WriteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RedirectAndStateTest(unittest.TestCase):
+    def test_redirect_uses_registered_uri(self):
+        import json, tempfile, config
+        from integrations import google_contacts_write as gcw
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+            json.dump({"web": {"redirect_uris": ["http://x.nip.io:8000/api/gcal/callback"]}}, f)
+        old = config.GOOGLE_CREDENTIALS_FILE
+        config.GOOGLE_CREDENTIALS_FILE = f.name
+        try:
+            self.assertEqual(gcw._redirect("http://1.2.3.4:8000"), "http://x.nip.io:8000/api/gcal/callback")
+        finally:
+            config.GOOGLE_CREDENTIALS_FILE = old
+
+    def test_state_signed(self):
+        from integrations import google_contacts_write as gcw
+        st = gcw.make_state()
+        self.assertTrue(gcw.state_ok(st))
+        self.assertFalse(gcw.state_ok("gcontacts"))
+        self.assertFalse(gcw.state_ok(st[:-1] + ("0" if st[-1] != "0" else "1")))

@@ -10,7 +10,11 @@
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
+import secrets
+import time
 from pathlib import Path
 
 import config
@@ -30,16 +34,54 @@ def authorized() -> bool:
     return enabled() and TOKEN_FILE.exists()
 
 
+def _registered_redirect() -> str:
+    """Адрес возврата, прописанный в google_credentials.json (единственный, который
+    Google примет). Пульт открывают и по голому IP, и по nip.io — без этого Google
+    отвечал redirect_uri_mismatch, если вход шёл не с того адреса."""
+    try:
+        import json
+        data = json.loads(open(config.GOOGLE_CREDENTIALS_FILE, encoding="utf-8").read())
+        for key in ("web", "installed"):
+            for uri in (data.get(key) or {}).get("redirect_uris") or []:
+                if uri.rstrip("/").endswith("/api/gcal/callback"):
+                    return uri
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
 def _redirect(origin: str = "") -> str:
-    return (origin or config.PUBLIC_URL).rstrip("/") + "/api/gcal/callback"
+    return _registered_redirect() or (origin or config.PUBLIC_URL).rstrip("/") + "/api/gcal/callback"
 
 
-def _flow(origin: str = ""):
+_SECRET = secrets.token_bytes(32)
+
+
+def make_state() -> str:
+    """Подписанный state: вход на нужный адрес пульта не требуется — callback
+    пропускается, только если state выдан нами в последние 15 минут."""
+    ts = str(int(time.time()))
+    sig = hmac.new(_SECRET, f"{STATE}.{ts}".encode(), hashlib.sha256).hexdigest()[:24]
+    return f"{STATE}.{ts}.{sig}"
+
+
+def state_ok(state: str) -> bool:
+    try:
+        name, ts, sig = (state or "").split(".")
+        if name != STATE or time.time() - int(ts) > 900:
+            return False
+        want = hmac.new(_SECRET, f"{name}.{ts}".encode(), hashlib.sha256).hexdigest()[:24]
+        return hmac.compare_digest(sig, want)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _flow(origin: str = "", state: str = ""):
     from google_auth_oauthlib.flow import Flow
 
     return Flow.from_client_secrets_file(
         config.GOOGLE_CREDENTIALS_FILE, scopes=SCOPES, redirect_uri=_redirect(origin),
-        state=STATE,
+        state=state or STATE,
         # Код меняется в ДРУГОМ запросе (новый Flow) — проверочная строка PKCE
         # там не сохранилась бы, и Google отклонил бы обмен.
         autogenerate_code_verifier=False,
@@ -49,7 +91,7 @@ def _flow(origin: str = ""):
 def auth_url(origin: str = "") -> str:
     # Без include_granted_scopes: токен должен содержать ровно один scope, иначе
     # Google вернёт «Scope has changed» при обновлении.
-    url, _ = _flow(origin).authorization_url(access_type="offline", prompt="consent")
+    url, _ = _flow(origin, make_state()).authorization_url(access_type="offline", prompt="consent")
     return url
 
 

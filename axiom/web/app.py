@@ -165,6 +165,13 @@ async def _auth_gate(request: Request, call_next):
     path = request.url.path
     if path in _AUTH_OPEN:
         return await call_next(request)
+    # Возврат из Google после согласия на Контакты: пульт могли открыть по IP, а
+    # Google вернёт на nip.io (там cookie входа нет). Пускаем только со state,
+    # подписанным нашим же сервером (выдан залогиненному, живёт 15 минут).
+    if path == "/api/gcal/callback":
+        from integrations import google_contacts_write as _gcw
+        if _gcw.state_ok(request.query_params.get("state", "")):
+            return await call_next(request)
     # /wa/* — внутренний мост для Node-процессов WhatsApp. Проверять «запрос с
     # localhost» нельзя: nginx сам ходит на 127.0.0.1, и снаружи всё выглядело бы
     # локальным. Поэтому только по токену, который пульт отдаёт своим процессам.
@@ -4819,11 +4826,11 @@ def gcal_callback(request: Request) -> RedirectResponse:
     from integrations import calendar as gcal
     err = request.query_params.get("error")
     if err:
-        if request.query_params.get("state") == "gcontacts":
+        if (request.query_params.get("state") or "").startswith("gcontacts"):
             return RedirectResponse("/#settings?gcontacts=denied", status_code=302)
         return RedirectResponse("/#calendar?gcal=denied", status_code=302)
     code = request.query_params.get("code")
-    if request.query_params.get("state") == "gcontacts":
+    if (request.query_params.get("state") or "").startswith("gcontacts"):
         # Согласие на запись в Google Контакты (режим «Нетворкинг») — отдельный токен.
         from integrations import google_contacts_write as gcw
         try:

@@ -115,12 +115,25 @@ def intro(data: dict = Body(...)) -> JSONResponse:
     request (запрос человека), goal (что предложить/о чём договориться), slots (окна, по
     строке), pains/fears/desires/interests, notes, pipeline_id, is_test, username.
     """
-    text = (data.get("text") or "").strip()
-    channel = (data.get("channel") or "whatsapp").strip()
-    acc_id = int(data.get("account_id") or 0)
-    name = (data.get("name") or "").strip()
-    phone = (data.get("phone") or "").strip()
-    username = (data.get("username") or "").strip().lstrip("@")
+    def _s(v):
+        """Строка из чего угодно (клиент мог прислать объект вместо номера)."""
+        if v is None:
+            return ""
+        if isinstance(v, dict):
+            v = v.get("phone") or v.get("number") or v.get("value") or ""
+        elif isinstance(v, (list, tuple)):
+            v = v[0] if v else ""
+        return str(v).strip()
+
+    text = _s(data.get("text"))
+    channel = _s(data.get("channel")) or "whatsapp"
+    try:
+        acc_id = int(data.get("account_id") or 0)
+    except (TypeError, ValueError):
+        acc_id = 0
+    name = _s(data.get("name"))
+    phone = _s(data.get("phone"))
+    username = _s(data.get("username")).lstrip("@")
     if not text:
         return JSONResponse({"error": "пустое сообщение"}, status_code=400)
     if not acc_id:
@@ -132,8 +145,8 @@ def intro(data: dict = Body(...)) -> JSONResponse:
     if channel == "telegram" and not (phone or username):
         return JSONResponse({"error": "для Telegram нужен номер или @ник"}, status_code=400)
     parts = [p.strip() for p in text.splitlines() if p.strip()]
-    request = (data.get("request") or "").strip()
-    goal = (data.get("goal") or "").strip()
+    request = _s(data.get("request"))
+    goal = _s(data.get("goal"))
     slots = [s.strip() for s in (data.get("slots") or "").splitlines() if s.strip()] \
         if isinstance(data.get("slots"), str) else [str(s).strip() for s in (data.get("slots") or []) if str(s).strip()]
 

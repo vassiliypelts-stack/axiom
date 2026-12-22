@@ -4819,8 +4819,19 @@ def gcal_callback(request: Request) -> RedirectResponse:
     from integrations import calendar as gcal
     err = request.query_params.get("error")
     if err:
+        if request.query_params.get("state") == "gcontacts":
+            return RedirectResponse("/#settings?gcontacts=denied", status_code=302)
         return RedirectResponse("/#calendar?gcal=denied", status_code=302)
     code = request.query_params.get("code")
+    if request.query_params.get("state") == "gcontacts":
+        # Согласие на запись в Google Контакты (режим «Нетворкинг») — отдельный токен.
+        from integrations import google_contacts_write as gcw
+        try:
+            gcw.finish_auth(code or "", _origin(request))
+        except Exception as e:  # noqa: BLE001
+            print(f"[gcontacts callback error] {e}")
+            return RedirectResponse("/#settings?gcontacts=error", status_code=302)
+        return RedirectResponse("/#settings?gcontacts=ok", status_code=302)
     if not code:
         return RedirectResponse("/#calendar?gcal=error", status_code=302)
     try:

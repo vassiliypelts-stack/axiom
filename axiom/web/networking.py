@@ -21,8 +21,8 @@ import asyncio
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, Body
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Body, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from db import database
 
@@ -223,5 +223,34 @@ def intro(data: dict = Body(...)) -> JSONResponse:
         database.add_event(conn, "networking", f"🤝 Нетворкинг: написали {name}",
                            (request or goal)[:300] or None, contact_id=cid, campaign_id=camp["id"],
                            account_id=acc_id)
+    # Записная книжка Google: никогда не роняет отправку, статус уходит в Джарвис.
+    gc = {"status": "skipped"}
+    try:
+        from integrations import google_contacts_write as gcw
+        with database.get_conn() as conn:
+            is_test = conn.execute("SELECT is_test FROM contacts WHERE id=?", (cid,)).fetchone()["is_test"]
+        if not is_test and phone:
+            note = f"Нетворкинг {datetime.now():%d.%m.%Y}. Карточка: http://34.12.128.70:8000/#contacts/{cid}"
+            if request:
+                note += f"\nЗапрос: {request}"
+            gc = gcw.create_contact(name, phone, note)
+    except Exception as e:  # noqa: BLE001
+        gc = {"status": "error", "error": f"{type(e).__name__}: {e}"}
     return JSONResponse({"ok": True, "contact_id": cid, "created": created, "campaign_id": camp["id"],
-                         "queued": channel == "whatsapp"})
+                         "queued": channel == "whatsapp", "google_contact": gc})
+
+
+@router.get("/api/networking/google/status")
+def google_status() -> JSONResponse:
+    from integrations import google_contacts_write as gcw
+    return JSONResponse({"enabled": gcw.enabled(), "authorized": gcw.authorized()})
+
+
+@router.get("/api/networking/google/auth")
+def google_auth(request: Request):
+    """Разовое согласие Google на запись в «Контакты» (открывать по nip.io-адресу)."""
+    from integrations import google_contacts_write as gcw
+    if not gcw.enabled():
+        return JSONResponse({"error": "нет google_credentials.json"}, status_code=503)
+    origin = str(request.base_url).rstrip("/")
+    return RedirectResponse(gcw.auth_url(origin), status_code=302)

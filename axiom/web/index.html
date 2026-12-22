@@ -5063,7 +5063,7 @@ const CHUB_BASE=["youtube","instagram","threads","tg","tiktok","vk"];
 const CHUB=(()=>{const d={tab:"dash",plat:[],period:"month",fmt:"all",hide:true,tsort:"spike",dsort:"spike",theme:"",prod:"ideas"};try{return Object.assign(d,JSON.parse(localStorage.getItem("axiom_chub_f")||"{}"));}catch(e){return d;}})();
 let CHUB_D={vs:null,rm:null,tr:null,dn:null,id:null},CHUB_OPEN="";
 const chubSave=()=>{try{localStorage.setItem("axiom_chub_f",JSON.stringify(CHUB));}catch(e){}};
-const chubPk=p=>{p=String(p||"").toLowerCase();if(p.startsWith("instagram"))return"instagram";if(p==="telegram")return"tg";return p;};
+const chubPk=p=>{p=String(p||"").toLowerCase().trim();if(p.startsWith("instagram")||p.startsWith("инста"))return"instagram";if(p==="telegram"||p==="телеграм"||p==="тг")return"tg";if(/^tik\s*tok|^тик\s*-?ток/.test(p))return"tiktok";if(p==="vk"||p==="вк"||p.startsWith("vkontakte")||p.startsWith("вконтакте")||p.startsWith("vk."))return"vk";if(p.startsWith("youtube")||p.startsWith("ютуб"))return"youtube";return p;};
 const chubPn=p=>CHUB_PN[p]||(p?p[0].toUpperCase()+p.slice(1):"—");
 const chubPlatOk=p=>!CHUB.plat.length||CHUB.plat.includes(chubPk(p));
 const chubPlur=(n,a,b,c)=>{n=Math.abs(n)%100;const m=n%10;return n>10&&n<20?c:m>1&&m<5?b:m===1?a:c;};

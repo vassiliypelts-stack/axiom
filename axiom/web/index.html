@@ -1034,6 +1034,95 @@
   /* Режим «скрыть номера и ники» — для записи экрана/демонстрации: всё с классом .pii
      размывается. Включается галочкой 🙈 в панели таблицы, помнится в браузере. */
   html.pii-hide .pii{filter:blur(6px);user-select:none}
+/* ===== Контент-завод: единый экран ===== */
+.chub{max-width:1100px;margin:0 auto;padding:8px 4px 96px}
+.chub-top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.chub-title{font-size:24px;font-weight:600;margin:0;color:var(--text)}
+.chub-btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:0 20px;min-height:44px;font-size:15px;font-weight:600;cursor:pointer}
+.chub-btn:hover{filter:brightness(1.1)}
+.chub-tabs{display:flex;gap:8px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto}
+.chub-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:0 16px;min-height:44px;font-size:15px;cursor:pointer;white-space:nowrap}
+.chub-tab.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.chub-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.chub-sel{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:0 16px;min-height:44px;font-size:14px;cursor:pointer}
+.chub-sel.on{border-color:var(--accent)}
+.chub-dd{position:relative}
+.chub-menu{position:absolute;top:48px;left:0;z-index:30;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:8px;min-width:220px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.chub-opt{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;cursor:pointer;color:var(--text);font-size:14px;border-radius:8px}
+.chub-opt:hover{background:var(--accent-soft)}
+.chub-all{border-bottom:1px solid var(--border);border-radius:8px 8px 0 0;margin-bottom:4px;font-weight:600}
+.chub-chk{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--text);font-size:14px;cursor:pointer}
+.chub-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.chub-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
+.chub-wide{grid-column:1/-1}
+.chub-h{font-size:13px;color:var(--muted);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chub-note{font-size:12px;color:var(--muted)}
+.chub-big{font-size:32px;font-weight:700;color:var(--text);line-height:1.1}
+.chub-big small{font-size:15px;font-weight:400;color:var(--muted)}
+.chub-sub{font-size:13px;color:var(--muted);margin-top:4px}
+.chub-prog{position:relative;height:10px;background:var(--panel2);border-radius:6px;margin:16px 0 8px;overflow:visible}
+.chub-prog i{display:block;height:100%;background:var(--accent);border-radius:6px}
+.chub-prog b{position:absolute;top:-4px;width:2px;height:18px;background:var(--muted)}
+.chub-chart{width:100%;height:130px;display:block}
+.chub-bar{fill:var(--accent);opacity:.9}
+.chub-bar:hover{opacity:1}
+.chub-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
+.chub-row{display:grid;grid-template-columns:minmax(90px,1.1fr) 2fr auto;gap:8px;align-items:center;min-height:36px;font-size:14px;color:var(--text)}
+.chub-row em{font-style:normal;color:var(--muted);font-size:12px}
+.chub-row b{min-width:52px;text-align:right}
+.chub-meter{height:6px;background:var(--panel2);border-radius:4px}
+.chub-meter i{display:block;height:100%;background:var(--accent);border-radius:4px;opacity:.85}
+.chub-best{display:grid;grid-template-columns:24px 1fr auto auto;gap:16px;align-items:center;min-height:44px;color:var(--text);text-decoration:none;border-top:1px solid var(--border);font-size:14px}
+.chub-best:first-of-type{border-top:0}
+.chub-best:hover{background:var(--accent-soft)}
+.chub-rank{color:var(--muted)}
+.chub-btitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chub-bmeta{color:var(--muted);font-size:12px}
+.chub-upd{font-size:12px;color:var(--muted);margin-top:16px}
+.chub-link{background:none;border:0;color:var(--accent);cursor:pointer;font-size:13px;padding:0 8px;min-height:44px;text-decoration:none;display:inline-flex;align-items:center}
+.chub-link:hover{text-decoration:underline}
+.chub-bar2{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.chub-form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.chub-in{flex:1;min-width:180px;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:0 16px;min-height:44px;font-size:14px}
+.chub-donor{margin-bottom:8px;padding:0}
+.chub-donor.off{opacity:.6}
+.chub-drow{display:grid;grid-template-columns:1fr repeat(3,72px) 20px;gap:16px;align-items:center;padding:8px 16px;min-height:56px;cursor:pointer}
+.chub-drow:hover{background:var(--accent-soft);border-radius:14px}
+.chub-dname{font-weight:600;color:var(--text);font-size:15px;overflow:hidden;text-overflow:ellipsis}
+.chub-dstat{text-align:center;color:var(--text)}
+.chub-dstat b{display:block;font-size:16px}
+.chub-dstat span{font-size:11px;color:var(--muted)}
+.chub-chev{color:var(--muted)}
+.chub-dopen{padding:8px 16px 16px;border-top:1px solid var(--border);display:grid;gap:8px}
+.chub-dact{display:flex;gap:8px}
+.chub-tgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.chub-tcard{display:flex;gap:16px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
+.chub-tc2{padding:8px;background:var(--panel2)}
+.chub-cover{flex:0 0 96px;height:128px;border-radius:10px;background:var(--panel2) center/cover no-repeat;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.chub-tc2 .chub-cover{flex-basis:64px;height:84px}
+.chub-tbody{min-width:0;flex:1}
+.chub-ttitle{font-size:15px;font-weight:600;color:var(--text);line-height:1.3;max-height:60px;overflow:hidden}
+.chub-tstat{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px;color:var(--text)}
+.chub-badge{background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:2px 8px;font-weight:700}
+.chub-tact{display:flex;flex-wrap:wrap;gap:0 8px;align-items:center}
+.chub-tact .chub-btn{min-height:44px;padding:0 16px;font-size:14px}
+.chub-subtabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.chub-chip{background:var(--panel);color:var(--muted);border:1px solid var(--border);border-radius:20px;padding:0 16px;min-height:44px;font-size:14px;cursor:pointer}
+.chub-chip.on{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
+.chub-prodbox{min-height:200px}
+@media (max-width:760px){
+  .chub-grid,.chub-tgrid{grid-template-columns:1fr}
+  .chub-top{margin-bottom:8px}
+  .chub-create{position:fixed;right:16px;bottom:72px;z-index:40;border-radius:28px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+  .chub-tabs{position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--panel);margin:0;padding:0 8px;justify-content:space-around;border-top:1px solid var(--border);border-bottom:0}
+  .chub-tab{padding:0 8px;font-size:13px;border-bottom:0;border-top:2px solid transparent;flex:1}
+  .chub-tab.on{border-top-color:var(--accent)}
+  .chub-drow{grid-template-columns:1fr 56px 56px 20px}
+  .chub-drow .chub-dstat:nth-of-type(3){display:none}
+  .chub-best{grid-template-columns:24px 1fr auto}
+  .chub-bmeta{display:none}
+  .chub-big{font-size:28px}
+}
 </style>
 <script>try{if(localStorage.getItem("axiom_pii_hide")==="1")document.documentElement.classList.add("pii-hide");}catch(e){}</script>
 </head>
@@ -1211,13 +1300,7 @@ const NAV_GROUPS=[
     {id:"companies",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="8" width="6" height="10"/><rect x="12" y="4" width="6" height="14"/><line x1="4" y1="11" x2="6" y2="11"/><line x1="4" y1="14" x2="6" y2="14"/><line x1="14" y1="7" x2="16" y2="7"/><line x1="14" y1="10" x2="16" y2="10"/><line x1="14" y1="13" x2="16" y2="13"/><line x1="14" y1="16" x2="16" y2="16"/></svg>',label:"Компании"},
   ]},
   {title:"Контент завод",collapsible:true,items:[
-    {id:"content-resources",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8.5 11.5a3.5 3.5 0 005 0l2.5-2.5a3.5 3.5 0 00-5-5l-1 1"/><path d="M11.5 8.5a3.5 3.5 0 00-5 0L4 11a3.5 3.5 0 005 5l1-1"/></svg>',label:"Мои ресурсы"},
-    {id:"content-ideas",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 2a5.5 5.5 0 00-3 10.1V14h6v-1.9A5.5 5.5 0 0010 2z"/><path d="M8 17h4"/></svg>',label:"Идеи"},
-    {id:"content-text",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="2" width="14" height="16" rx="1.5"/><line x1="6" y1="6" x2="14" y2="6"/><line x1="6" y1="9.5" x2="14" y2="9.5"/><line x1="6" y1="13" x2="11" y2="13"/></svg>',label:"Текстовой контент завод"},
-    {id:"content-video",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="12" height="12" rx="1.5"/><path d="M14 8l4-2.5v9L14 12"/></svg>',label:"Видео контент завод"},
-    {id:"content-carousel",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="3" width="10" height="13" rx="1.5"/><path d="M2 5v9M18 5v9"/><circle cx="8.5" cy="18" r=".8" fill="currentColor"/><circle cx="11.5" cy="18" r=".8" fill="currentColor"/></svg>',label:"Карусели контент завод"},
-    {id:"content-stories",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="8" height="16" rx="2"/><circle cx="10" cy="10" r="7.5" stroke-dasharray="3 2.5"/></svg>',label:"Сторис контент завод"},
-    {id:"content-autodm",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9H8l-4 3v-3H3z"/><path d="M7 8.5h6M11 6.5l2 2-2 2"/></svg>',label:"Автоответы на комментарии"},
+    {id:"content-hub",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="12" height="12" rx="1.5"/><path d="M14 8l4-2.5v9L14 12"/></svg>',label:"Контент-завод"},
   ]},
   {title:"Ресурсы",collapsible:true,items:[
     {id:"chatcat",ic:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 5l3 3M12 8l3 3M9 11l3 3M6 14l3 3"/><path d="M3 17a14 14 0 0114-14"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>',label:"Чаты (каталог)"},
@@ -4974,6 +5057,192 @@ async function trDonors(v,shell){
   v.querySelectorAll("[data-trdonor]").forEach(b=>b[b.type==="checkbox"?"onchange":"onclick"]=async()=>{b.disabled=true;const r=await api("/api/content/trends/donors/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:b.dataset.trdonor,status:b.dataset.trst})});if(r.error){msg.textContent="⚠️ "+r.error;b.disabled=false;}else trRender(v);});
 }
 // ---------------------------------------------------- идеи (очередь на производство)
+/* ===== Контент-завод: единый экран (Дашборд · Доноры · Тренды · Производство) ===== */
+const CHUB_PN={youtube:"YouTube",instagram:"Instagram",threads:"Threads",tg:"Telegram",tiktok:"TikTok",vk:"VK"};
+const CHUB_BASE=["youtube","instagram","threads","tg"];
+const CHUB=(()=>{const d={tab:"dash",plat:[],period:"month",fmt:"all",hide:true,tsort:"spike",dsort:"spike",theme:"",prod:"ideas"};try{return Object.assign(d,JSON.parse(localStorage.getItem("axiom_chub_f")||"{}"));}catch(e){return d;}})();
+let CHUB_D={vs:null,rm:null,tr:null,dn:null,id:null},CHUB_OPEN="";
+const chubSave=()=>{try{localStorage.setItem("axiom_chub_f",JSON.stringify(CHUB));}catch(e){}};
+const chubPk=p=>{p=String(p||"").toLowerCase();if(p.startsWith("instagram"))return"instagram";if(p==="telegram")return"tg";return p;};
+const chubPn=p=>CHUB_PN[p]||(p?p[0].toUpperCase()+p.slice(1):"—");
+const chubPlatOk=p=>!CHUB.plat.length||CHUB.plat.includes(chubPk(p));
+const chubPlur=(n,a,b,c)=>{n=Math.abs(n)%100;const m=n%10;return n>10&&n<20?c:m>1&&m<5?b:m===1?a:c;};
+const chubN=n=>{n=Number(n)||0;return n>=1e6?(n/1e6).toFixed(1).replace(".0","")+" млн":n>=1e4?Math.round(n/1e3)+" тыс":n>=1e3?(n/1e3).toFixed(1).replace(".0","")+" тыс":String(Math.round(n));};
+const chubPeriods=[["month","Этот месяц"],["7","7 дней"],["30","30 дней"],["90","90 дней"]];
+function chubCutoff(){const t=new Date();if(CHUB.period==="month")return new Date(t.getFullYear(),t.getMonth(),1);const d=new Date(t.getFullYear(),t.getMonth(),t.getDate());d.setDate(d.getDate()-Number(CHUB.period)+1);return d;}
+const chubDate=s=>{s=String(s||"").trim();const m=s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);const d=m?new Date(Number(m[3]),Number(m[2])-1,Number(m[1])):new Date(s.slice(0,10)+"T00:00:00");return isNaN(d)?null:d;};
+function chubVideos(){const c=chubCutoff();return((CHUB_D.vs||{}).videos||[]).filter(x=>{const d=chubDate(x.date);return d&&d>=c&&chubPlatOk(x.platform);});}
+function chubPlatList(){const s=new Set(CHUB_BASE);((CHUB_D.vs||{}).videos||[]).forEach(x=>s.add(chubPk(x.platform)));(CHUB_D.tr&&CHUB_D.tr.items||[]).forEach(x=>s.add(chubPk(x["площадка"])));return[...s].filter(Boolean);}
+function chubPlatBtn(){const n=CHUB.plat.length;const lab=!n?"Все каналы":n<=2?CHUB.plat.map(chubPn).join(" + "):n+" "+chubPlur(n,"канал","канала","каналов");
+  const opts=chubPlatList().map(p=>`<label class="chub-opt"><input type="checkbox" data-chp="${esc(p)}"${CHUB.plat.includes(p)?" checked":""}> ${esc(chubPn(p))}</label>`).join("");
+  return `<div class="chub-dd"><button class="chub-sel${n?" on":""}" id="chub-plat" aria-haspopup="true">Площадка: <b>${esc(lab)}</b> ▾</button><div class="chub-menu" id="chub-platmenu" hidden><label class="chub-opt chub-all"><input type="checkbox" data-chp="__all"${n?"":" checked"}> Все каналы</label>${opts}</div></div>`;}
+function chubSelect(id,val,list){return `<select class="chub-sel" id="${id}">${list.map(([k,l])=>`<option value="${esc(k)}"${String(val)===String(k)?" selected":""}>${esc(l)}</option>`).join("")}</select>`;}
+function chubTabsHtml(){const T=[["dash","Дашборд"],["don","Доноры"],["tr","Тренды"],["prod","Производство"]];
+  return `<div class="chub-tabs" role="tablist">${T.map(([k,l])=>`<button class="chub-tab${CHUB.tab===k?" on":""}" data-chtab="${k}" role="tab">${l}</button>`).join("")}</div>`;}
+function chubFilters(){
+  const per=chubSelect("chub-per",CHUB.period,chubPeriods);
+  if(CHUB.tab==="dash")return `<div class="chub-filters">${per}${chubPlatBtn()}</div>`;
+  if(CHUB.tab==="don"){const th=chubThemes();return `<div class="chub-filters">${chubPlatBtn()}${chubSelect("chub-theme",CHUB.theme,[["","Все темы"],...th.map(t=>[t,t])])}${chubSelect("chub-dsort",CHUB.dsort,[["spike","По всплеску"],["count","По числу роликов"],["reach","По охвату"]])}</div>`;}
+  if(CHUB.tab==="tr")return `<div class="chub-filters">${chubSelect("chub-per",CHUB.period,[["7","7 дней"],["30","30 дней"],["90","90 дней"],["month","Этот месяц"]])}${chubPlatBtn()}${chubSelect("chub-fmt",CHUB.fmt,[["all","Все форматы"],["видео","Видео"],["карусель","Карусели"],["текст","Тексты"]])}<label class="chub-chk"><input type="checkbox" id="chub-hide"${CHUB.hide?" checked":""}> Скрыть уже снятое</label></div>`;
+  return "";
+}
+/* ---------- Дашборд ---------- */
+function chubDash(){
+  const vs=chubVideos(),rm=CHUB_D.rm||{},leads=((CHUB_D.vs||{}).leads||[]);
+  const reach=vs.reduce((a,x)=>a+trNum(x["просмотры"]),0),posts=vs.length;
+  const goal=Number(rm.goal)||1000000;
+  const mp=(rm.platforms||[]).filter(p=>chubPlatOk(p.platform));const mreach=mp.reduce((a,p)=>a+(Number(p.views)||0),0);
+  const now=new Date(),dom=now.getDate(),dim=new Date(now.getFullYear(),now.getMonth()+1,0).getDate();
+  const forecast=dom?Math.round(mreach/dom*dim):0,pct=Math.min(100,Math.round(mreach/goal*100)),fpct=Math.min(100,Math.round(forecast/goal*100));
+  const fp=((rm.followers||{}).platforms||[]).filter(p=>chubPlatOk(p.platform));const fnow=fp.reduce((a,p)=>a+(Number(p.now)||0),0),fd=fp.reduce((a,p)=>a+(Number(p.delta)||0),0);
+  const sum=k=>vs.reduce((a,x)=>a+trNum(x[k]),0);
+  const L=leads.filter(l=>chubPlatOk(l.source)&&(chubDate(l.date)||0)>=chubCutoff());
+  const steps=[["Комментарии",sum("комменты")],["Написали слово",sum("со словом")],["В директ",sum("в директ")],["В боте",sum("в бота")],["Заявки",L.length]];
+  const smax=Math.max(1,...steps.map(s=>s[1]));
+  // охват по дням
+  const c=chubCutoff(),days=[],today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  for(let d=new Date(c);d<=today;d.setDate(d.getDate()+1))days.push(new Date(d));
+  const key=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const byDay={};vs.forEach(x=>{const k=String(x.date).slice(0,10);byDay[k]=(byDay[k]||0)+trNum(x["просмотры"]);});
+  const vals=days.map(d=>byDay[key(d)]||0),mx=Math.max(1,...vals),W=600,H=130,bw=W/Math.max(days.length,1);
+  const bars=days.map((d,i)=>{const h=Math.max(vals[i]?2:0,Math.round(vals[i]/mx*(H-8)));const lab=d.toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
+    return `<rect x="${(i*bw+bw*0.12).toFixed(1)}" y="${H-h}" width="${Math.max(1,bw*0.76).toFixed(1)}" height="${h}" rx="2" class="chub-bar"><title>${lab}: ${chubN(vals[i])} просмотров</title></rect>`;}).join("");
+  const pl={};vs.forEach(x=>{const k=chubPk(x.platform);pl[k]=pl[k]||{v:0,n:0};pl[k].v+=trNum(x["просмотры"]);pl[k].n++;});
+  const plRows=Object.entries(pl).sort((a,b)=>b[1].v-a[1].v),pmax=Math.max(1,...plRows.map(r=>r[1].v));
+  const best=[...vs].sort((a,b)=>trNum(b["просмотры"])-trNum(a["просмотры"])).slice(0,5);
+  const upd=(CHUB_D.vs||{}).updated?`Данные обновлены: ${esc(fmt((CHUB_D.vs||{}).updated))}`:"";
+  const upl=(CHUB.period==="month"?"за месяц":chubPeriods.find(p=>p[0]===CHUB.period)[1].toLowerCase());
+  return `<div class="chub-grid">
+   <section class="chub-card chub-wide"><div class="chub-h">Охват за месяц и цель <button class="chub-link" id="chub-goal">изменить цель</button></div>
+    <div class="chub-big">${chubN(mreach)} <small>из ${chubN(goal)}</small></div>
+    <div class="chub-prog" title="Прогноз на конец месяца: ${chubN(forecast)}"><i style="width:${pct}%"></i><b style="left:${fpct}%"></b></div>
+    <div class="chub-sub">Выполнено ${pct}% · прогноз на конец месяца ≈ ${chubN(forecast)} (${forecast>=goal?"цель будет достигнута":"не хватает "+chubN(goal-forecast)})</div></section>
+   <section class="chub-card"><div class="chub-h">Охват ${upl}</div><div class="chub-big">${chubN(reach)}</div><div class="chub-sub">${posts} ${chubPlur(posts,"пост","поста","постов")}</div></section>
+   <section class="chub-card"><div class="chub-h">Подписчики</div><div class="chub-big">${fnow?chubN(fnow):"—"}</div><div class="chub-sub">${fd?(fd>0?"+":"")+fd+" за период":"нет данных по приросту"}</div></section>
+   <section class="chub-card chub-wide"><div class="chub-h">Охват по дням <span class="chub-note">по дате публикации</span></div>
+    ${vs.length?`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chub-chart" role="img" aria-label="Охват по дням">${bars}</svg><div class="chub-axis"><span>${days[0].toLocaleDateString("ru-RU",{day:"numeric",month:"short"})}</span><span>${days[days.length-1].toLocaleDateString("ru-RU",{day:"numeric",month:"short"})}</span></div>`:`<div class="empty">За этот период роликов нет</div>`}</section>
+   <section class="chub-card"><div class="chub-h">Площадки</div>${plRows.length?plRows.map(([k,r])=>`<div class="chub-row"><span>${esc(chubPn(k))} <em>${r.n}</em></span><div class="chub-meter"><i style="width:${Math.round(r.v/pmax*100)}%"></i></div><b>${chubN(r.v)}</b></div>`).join(""):`<div class="empty">Нет данных</div>`}</section>
+   <section class="chub-card"><div class="chub-h">Путь до заявки</div>${steps.map(([l,n])=>`<div class="chub-row"><span>${l}</span><div class="chub-meter"><i style="width:${Math.round(n/smax*100)}%"></i></div><b>${chubN(n)}</b></div>`).join("")}</section>
+   <section class="chub-card chub-wide"><div class="chub-h">Лучшие ролики</div>${best.length?best.map((x,i)=>`<a class="chub-best" href="${esc(x.link||"#")}" target="_blank" rel="noopener"><span class="chub-rank">${i+1}</span><span class="chub-btitle">${esc(vcfCut?vcfCut(x.title||x.word||"Без названия",70):String(x.title||"").slice(0,70))}</span><span class="chub-bmeta">${esc(chubPn(chubPk(x.platform)))} · ${esc(String(x.date).slice(0,10))}</span><b>${chubN(trNum(x["просмотры"]))}</b></a>`).join(""):`<div class="empty">Нет роликов за период</div>`}</section>
+  </div><div class="chub-upd">${upd}</div>`;
+}
+/* ---------- Доноры ---------- */
+function chubItemsOf(dn){const nm=String(dn.name||"").toLowerCase(),pk=chubPk(dn.platform);return((CHUB_D.tr||{}).items||[]).filter(p=>chubPk(p["площадка"])===pk&&String(p["автор"]||"").toLowerCase()===nm);}
+function chubThemes(){const s=new Set();((CHUB_D.tr||{}).items||[]).forEach(p=>{if(p["тема"])s.add(String(p["тема"]).trim());});return[...s].sort().slice(0,60);}
+function chubInPeriod(p){const d=chubDate(p["дата"]);return d&&d>=chubCutoff();}
+function chubDonors(){
+  const out=((CHUB_D.dn||{}).donors||[]).filter(d=>chubPlatOk(d.platform)).map(d=>{
+    let it=chubItemsOf(d);if(CHUB.period!=="month"||true)it=it.filter(chubInPeriod);
+    const sp=it.map(p=>trNum(p["всплеск"])),rc=it.map(p=>trNum(p["охват"])||trNum(p["реакции"]));
+    return {d,it,n:it.length,spike:Math.max(0,...sp),reach:rc.length?rc.reduce((a,b)=>a+b,0)/rc.length:0,themes:[...new Set(it.map(p=>String(p["тема"]||"").trim()).filter(Boolean))]};});
+  const f=CHUB.theme?out.filter(r=>r.themes.includes(CHUB.theme)):out;
+  const k={spike:r=>r.spike,count:r=>r.n,reach:r=>r.reach}[CHUB.dsort]||(r=>0);
+  return f.sort((a,b)=>(b.d.status==="paused")-(a.d.status==="paused")*-1||k(b)-k(a)).sort((a,b)=>((a.d.status==="paused")-(b.d.status==="paused"))||(k(b)-k(a)));
+}
+function chubDonorsHtml(){
+  const rows=chubDonors();
+  const head=`<div class="chub-bar2"><span class="chub-sub">${rows.length} ${chubPlur(rows.length,"донор","донора","доноров")}</span><button class="chub-link" id="chub-adddn">+ Добавить донора</button></div><div id="chub-addform" hidden class="chub-card chub-form"><input id="chub-dn-url" placeholder="Ссылка на канал или аккаунт" class="chub-in"><select id="chub-dn-pl" class="chub-sel">${["youtube","instagram","tg","tiktok","vk"].map(p=>`<option value="${p}">${chubPn(p)}</option>`).join("")}</select><input id="chub-dn-note" placeholder="Заметка (необязательно)" class="chub-in"><button class="chub-btn" id="chub-dn-save">Добавить</button></div>`;
+  if(!rows.length)return head+`<div class="empty">Нет доноров под эти фильтры</div>`;
+  return head+rows.map(r=>{const d=r.d,open=CHUB_OPEN===d.url,paused=d.status==="paused";
+    const items=open?r.it.sort((a,b)=>trNum(b["всплеск"])-trNum(a["всплеск"])).slice(0,6):[];
+    return `<div class="chub-card chub-donor${paused?" off":""}"><div class="chub-drow" data-dn="${esc(d.url)}"><div><div class="chub-dname">${esc(d.name||d.url)}</div><div class="chub-sub">${esc(chubPn(chubPk(d.platform)))}${d.status==="кандидат"?" · кандидат":paused?" · на паузе":""}${r.themes[0]?" · "+esc(r.themes[0]):""}</div></div>
+      <div class="chub-dstat"><b>${r.n}</b><span>${chubPlur(r.n,"ролик","ролика","роликов")}</span></div><div class="chub-dstat"><b>${r.spike?"×"+r.spike.toFixed(1).replace(".0",""):"—"}</b><span>всплеск</span></div><div class="chub-dstat"><b>${r.reach?chubN(r.reach):"—"}</b><span>ср. охват</span></div><span class="chub-chev">${open?"▴":"▾"}</span></div>
+      ${open?`<div class="chub-dopen">${items.length?items.map(p=>chubTrendCard(p,true)).join(""):`<div class="empty">За период роликов нет</div>`}<div class="chub-dact"><a class="chub-link" href="${esc(d.url)}" target="_blank" rel="noopener">Открыть канал</a><button class="chub-link" data-dnst="${esc(d.url)}" data-to="${paused?"active":"paused"}">${paused?"Вернуть в работу":"Поставить на паузу"}</button></div></div>`:""}</div>`;}).join("");
+}
+/* ---------- Тренды ---------- */
+function chubTaken(){const s=new Set();((CHUB_D.id||{}).ideas||[]).forEach(i=>{if(i.status&&i.status!=="ждёт"&&i.url)s.add(i.url);});return s;}
+function chubTrends(){
+  const taken=CHUB.hide?chubTaken():new Set();
+  const out=((CHUB_D.tr||{}).items||[]).filter(p=>{
+    if(!chubPlatOk(p["площадка"]))return false;
+    if(CHUB.fmt!=="all"&&p["формат"]!==CHUB.fmt)return false;
+    if(!chubInPeriod(p))return false;
+    if(CHUB.hide&&(p["оценка"]==="нет"||taken.has(p["ссылка"])))return false;
+    return true;});
+  return out.sort((a,b)=>trNum(b["всплеск"])-trNum(a["всплеск"]));
+}
+function chubTrendCard(p,compact){
+  const cov=trCover(p),sp=trNum(p["всплеск"]),rc=trNum(p["охват"])||trNum(p["реакции"]);
+  return `<div class="chub-tcard${compact?" chub-tc2":""}"><div class="chub-cover"${cov?` style="background-image:url('${esc(cov)}')"`:""}>${cov?"":"▶"}</div>
+   <div class="chub-tbody"><div class="chub-ttitle">${esc(String(p["тема"]||p["угол"]||"Без темы").slice(0,110))}</div>
+   <div class="chub-sub">${esc(p["автор"]||"")} · ${esc(chubPn(chubPk(p["площадка"])))} · ${esc(p["формат"]||"")}${trAge(p)<900?" · "+Math.round(trAge(p))+" дн. назад":""}</div>
+   <div class="chub-tstat">${sp?`<span class="chub-badge">×${sp.toFixed(1).replace(".0","")}</span>`:""}${rc?`<span>${chubN(rc)} охват</span>`:""}</div>
+   <div class="chub-tact"><button class="chub-btn" data-take="${esc(p["ссылка"]||"")}">Снять по этому</button><a class="chub-link" href="${esc(p["ссылка"]||"#")}" target="_blank" rel="noopener">Смотреть</a><button class="chub-link" data-no="${esc(p["ссылка"]||"")}">Не подходит</button></div></div></div>`;}
+function chubTrendsHtml(){
+  const rows=chubTrends(),lim=60;
+  const wait=CHUB.hide&&!CHUB_D.id?`<div class="chub-sub">Список снятого ещё грузится — карточки уточнятся…</div>`:"";
+  return `<div class="chub-bar2"><span class="chub-sub">${rows.length} ${chubPlur(rows.length,"тема","темы","тем")}${rows.length>lim?" · показаны "+lim:""}</span></div>${wait}`+(rows.length?`<div class="chub-tgrid">${rows.slice(0,lim).map(p=>chubTrendCard(p)).join("")}</div>`:`<div class="empty">Под эти фильтры тем нет. Расширьте период или снимите «Скрыть уже снятое».</div>`);
+}
+/* ---------- Производство ---------- */
+function chubProdHtml(){
+  const T=[["ideas","Идеи"],["text","Тексты"],["video","Видео"],["car","Карусели"],["st","Сторис"],["res","Ресурсы ⚙"],["dm","Автоответы ⚙"]];
+  return `<div class="chub-subtabs">${T.map(([k,l])=>`<button class="chub-chip${CHUB.prod===k?" on":""}" data-chprod="${k}">${l}</button>`).join("")}</div><div id="chub-prodbox" class="chub-prodbox"></div>`;
+}
+async function chubProdRender(){
+  const b=$("#chub-prodbox");if(!b)return;
+  const m={ideas:()=>viewContentIdeas(b,false),text:()=>viewContentText(b),video:()=>viewContentVideo(b),car:()=>viewContentCarousel(b),st:()=>viewContentStories(b),res:()=>viewContentResources(b),dm:()=>viewContentAutodm(b,false)};
+  try{await (m[CHUB.prod]||m.ideas)();}catch(e){b.innerHTML=`<div class="empty">Не удалось открыть: ${esc(e.message||e)}</div>`;}
+}
+/* ---------- Каркас ---------- */
+function chubBody(){
+  if(CHUB.tab==="dash")return chubDash();
+  if(CHUB.tab==="don")return chubDonorsHtml();
+  if(CHUB.tab==="tr")return chubTrendsHtml();
+  return chubProdHtml();
+}
+function chubRender(v){
+  const prod=CHUB.tab==="prod";
+  v.innerHTML=`<div class="chub"><div class="chub-top"><h1 class="chub-title">Контент-завод</h1><button class="chub-btn chub-create" id="chub-create">+ Создать</button></div>${chubTabsHtml()}<div id="chub-filt">${chubFilters()}</div><div id="chub-main">${chubBody()}</div></div>`;
+  chubBind(v);if(prod)chubProdRender();
+}
+function chubRefresh(v){const m=$("#chub-main"),f=$("#chub-filt");if(!m)return chubRender(v);f.innerHTML=chubFilters();m.innerHTML=chubBody();chubBindMain(v);chubBindFilters(v);}
+function chubTake(link){
+  const p=((CHUB_D.tr||{}).items||[]).find(x=>x["ссылка"]===link);if(!p)return;
+  try{localStorage.setItem("axiom_video_donor_context",JSON.stringify({url:p["ссылка"],analysis:"ТЕМА: "+(p["тема"]||"")+"\nАвтор: "+(p["автор"]||"")+(p["угол"]?"\nУгол: "+p["угол"]:""),idea_id:null}));}catch(e){}
+  VCF_TAB="create";location.hash="content-video";
+}
+function chubBindFilters(v){
+  const sel=(id,fn)=>{const e=$(id);if(e)e.onchange=()=>{fn(e.value);chubSave();chubRefresh(v);};};
+  sel("#chub-per",x=>CHUB.period=x);sel("#chub-fmt",x=>CHUB.fmt=x);sel("#chub-theme",x=>CHUB.theme=x);sel("#chub-dsort",x=>CHUB.dsort=x);
+  const h=$("#chub-hide");if(h)h.onchange=()=>{CHUB.hide=h.checked;chubSave();chubRefresh(v);};
+  const b=$("#chub-plat"),mn=$("#chub-platmenu");
+  if(b)b.onclick=e=>{e.stopPropagation();mn.hidden=!mn.hidden;};
+  if(mn){mn.onclick=e=>e.stopPropagation();mn.querySelectorAll("input[data-chp]").forEach(i=>i.onchange=()=>{
+    const k=i.dataset.chp;if(k==="__all")CHUB.plat=[];else{const s=new Set(CHUB.plat);i.checked?s.add(k):s.delete(k);CHUB.plat=[...s];}
+    chubSave();const f=$("#chub-filt"),m=$("#chub-main");m.innerHTML=chubBody();chubBindMain(v);
+    f.innerHTML=chubFilters();chubBindFilters(v);$("#chub-platmenu").hidden=false;});}
+}
+function chubBindMain(v){
+  const g=$("#chub-goal");if(g)g.onclick=async()=>{const cur=((CHUB_D.rm||{}).goal)||1000000;const x=prompt("Цель по охвату на месяц (число):",cur);if(x===null)return;const n=parseInt(String(x).replace(/\D/g,""),10);if(!n)return;
+    try{await api("/api/content/reach_goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal:n})});CHUB_D.rm=Object.assign({},CHUB_D.rm,{goal:n});chubRefresh(v);}catch(e){alert("Не удалось сохранить цель");}};
+  document.querySelectorAll("[data-take]").forEach(b=>b.onclick=()=>chubTake(b.dataset.take));
+  document.querySelectorAll("[data-no]").forEach(b=>b.onclick=async()=>{const l=b.dataset.no;const p=((CHUB_D.tr||{}).items||[]).find(x=>x["ссылка"]===l);if(p)p["оценка"]="нет";
+    try{await api("/api/content/trends/rate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({link:l,rating:"нет",comment:""})});}catch(e){}chubRefresh(v);});
+  document.querySelectorAll("[data-dn]").forEach(r=>r.onclick=()=>{CHUB_OPEN=CHUB_OPEN===r.dataset.dn?"":r.dataset.dn;chubRefresh(v);});
+  document.querySelectorAll("[data-dnst]").forEach(b=>b.onclick=async()=>{const u=b.dataset.dnst,to=b.dataset.to;const d=((CHUB_D.dn||{}).donors||[]).find(x=>x.url===u);if(d)d.status=to;
+    try{await api("/api/content/trends/donors/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u,status:to})});}catch(e){}chubRefresh(v);});
+  const ad=$("#chub-adddn");if(ad)ad.onclick=()=>{const f=$("#chub-addform");f.hidden=!f.hidden;};
+  const sv=$("#chub-dn-save");if(sv)sv.onclick=async()=>{const url=$("#chub-dn-url").value.trim();if(!url)return;
+    try{await api("/api/content/trends/donors",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,platform:$("#chub-dn-pl").value,note:$("#chub-dn-note").value.trim()})});
+      CHUB_D.dn=await api("/api/content/trends/donors");}catch(e){alert("Не удалось добавить донора");}chubRefresh(v);};
+  document.querySelectorAll("[data-chprod]").forEach(b=>b.onclick=()=>{CHUB.prod=b.dataset.chprod;chubSave();document.querySelectorAll("[data-chprod]").forEach(x=>x.classList.toggle("on",x===b));chubProdRender();});
+}
+function chubBind(v){
+  document.querySelectorAll("[data-chtab]").forEach(b=>b.onclick=()=>{CHUB.tab=b.dataset.chtab;chubSave();chubRender(v);});
+  const c=$("#chub-create");if(c)c.onclick=()=>{VCF_TAB="create";location.hash="content-video";};
+  chubBindFilters(v);chubBindMain(v);
+}
+async function viewContentHub(v){
+  v.innerHTML=`<div class="chub"><div class="empty">Загружаю контент-завод…</div></div>`;
+  const g=u=>api(u).catch(()=>null);
+  const [vs,rm,tr,dn]=await Promise.all([g("/api/content/videos/summary"),g("/api/content/reach_month"),g("/api/content/trends"),g("/api/content/trends/donors")]);
+  CHUB_D={vs:vs||{},rm:rm||{},tr:tr||{items:[]},dn:dn||{donors:[]},id:CHUB_D.id};
+  CHUB_D.tr.items=(CHUB_D.tr.items||[]);
+  chubRender(v);
+  if(!document._chubDoc){document._chubDoc=1;document.addEventListener("click",()=>{const m=$("#chub-platmenu");if(m)m.hidden=true;});}
+  // «уже снято» — идеи из таблицы приходят медленно, дорисовываем позже
+  if(!CHUB_D.id)g("/api/content/ideas").then(r=>{CHUB_D.id=r||{ideas:[]};if(CHUB.tab==="tr"&&$("#chub-main")&&$("#chub-plat")!==null&&!($("#chub-platmenu")&&!$("#chub-platmenu").hidden))chubRefresh(v);});
+}
 let IDEA_F="ждёт";
 // Идея из бота → «Создание контента»: ссылка и что внутри уходят в бриф, идея помечается «в работе».
 function vcfIdeaToCreate(x,v){
@@ -12455,7 +12724,7 @@ async function actFeed(c,force){
   box.querySelectorAll(".act-fi .a").forEach(el=>el.onclick=()=>actSelect(+el.dataset.id));
 }
 
-const VIEWS={activity:viewActivity,inviting:viewInviting,dashboard:viewDashboard,projects:viewProjects,agents:viewAgents,orgchart:viewOrgChart,calendar:viewCalendar,businessmap:viewBusinessMap,leads:viewLeads,deals:viewDeals,companies:viewCompanies,contacts:viewContacts,campaigns:viewCampaigns,parser:viewParser,chatcat:viewChatCatalog,hits:viewLeadHits,proxy:viewProxy,chats:viewChats,dossier:viewDossier,connectors:viewConnectors,lifecycle:viewLifecycle,"content-text":viewContentText,"content-video":viewContentVideo,"content-carousel":viewContentCarousel,"content-stories":viewContentStories,"content-reels":viewContentReels,"content-resources":viewContentResources,"content-ideas":viewContentIdeas,"content-autodm":viewContentAutodm};
+const VIEWS={activity:viewActivity,inviting:viewInviting,dashboard:viewDashboard,projects:viewProjects,agents:viewAgents,orgchart:viewOrgChart,calendar:viewCalendar,businessmap:viewBusinessMap,leads:viewLeads,deals:viewDeals,companies:viewCompanies,contacts:viewContacts,campaigns:viewCampaigns,parser:viewParser,chatcat:viewChatCatalog,hits:viewLeadHits,proxy:viewProxy,chats:viewChats,dossier:viewDossier,connectors:viewConnectors,lifecycle:viewLifecycle,"content-text":viewContentText,"content-video":viewContentVideo,"content-carousel":viewContentCarousel,"content-stories":viewContentStories,"content-reels":viewContentReels,"content-resources":viewContentResources,"content-ideas":viewContentIdeas,"content-autodm":viewContentAutodm,"content-hub":viewContentHub};
 // #aiagents → редирект на «Структуру» (раздел слит), чтобы старые ссылки/закладки не падали.
 if(location.hash==="#aiagents")location.hash="orgchart";
 

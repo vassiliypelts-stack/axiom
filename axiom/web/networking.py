@@ -103,7 +103,7 @@ def config() -> JSONResponse:
                 "FROM campaign_accounts ca JOIN accounts a ON a.id=ca.account_id "
                 "WHERE ca.campaign_id=? ORDER BY a.id", (camp["id"],)):
             team.append({"id": a["id"], "label": a["label"] or a["tg_name"] or a["phone"],
-                         "phone": a["phone"], "tg": a["id"] in listener.CLIENTS, "wa": bool(a["wa"])})
+                         "phone": a["phone"], "tg": a["id"] in listener.CLIENTS, "wa": a["wa"] == "yes"})
     return JSONResponse({"campaign_id": camp["id"], "name": camp["name"], "team": team})
 
 

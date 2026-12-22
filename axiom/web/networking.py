@@ -56,6 +56,12 @@ def networking_campaign(conn) -> dict:
     """Кампания «Нетворкинг»; нет — создаём (запущенной, с номерами Василия в команде)."""
     r = conn.execute("SELECT * FROM campaigns WHERE audience_tag=? ORDER BY id LIMIT 1", (NET_TAG,)).fetchone()
     if r:
+        have = {x["id"] for x in conn.execute(
+            f"SELECT id FROM accounts WHERE id IN ({','.join('?' * len(DEFAULT_TEAM))})", DEFAULT_TEAM)}
+        for a in DEFAULT_TEAM:  # команда могла расшириться после создания кампании
+            if a in have:
+                conn.execute("INSERT OR IGNORE INTO campaign_accounts (campaign_id, account_id, daily_limit) "
+                             "VALUES (?,?,50)", (r["id"], a))
         return dict(r)
     cid = conn.execute(
         "INSERT INTO campaigns (name, product, audience_tag, channel, daily_limit, message_template, "

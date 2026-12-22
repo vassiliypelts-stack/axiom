@@ -102,13 +102,13 @@ def _reach_items() -> tuple[list, list]:
 
 
 def _ig_compare() -> list:
-    """Два Instagram рядом за текущий месяц: подписчики, публикации, лайки+комментарии
+    """Три Instagram рядом (основной aivassiliy + два для сравнения) за текущий месяц: подписчики, публикации, лайки+комментарии
     (business_discovery), у основного ещё просмотры из листов завода."""
     from integrations import content_followers as cf
     cfg, _env, _base = cf._factory()
     m0 = datetime.now(timezone.utc).date().replace(day=1).isoformat()
     out = []
-    for username in ("therealvassiliy", cf.IG_SECOND):
+    for username in (cf.IG_MAIN, cf.IG_REAL, cf.IG_SECOND):
         row = {"username": username, "followers": None, "posts": 0, "likes": 0, "comments": 0, "views": None}
         try:
             bd = cf.ig_discovery(cfg, username) or {}
@@ -180,7 +180,7 @@ def content_reach_month(fresh: int = 0) -> JSONResponse:
                 ladder[k]["n"] += 1
                 ladder[k]["sum"] += _money(x.get("sum"))
     for r in ig_compare:
-        if r["username"] == "therealvassiliy":
+        if r["username"] == cf.IG_MAIN:
             r["views"] = sum(i["views"] for i in month if i["platform"] == "instagram")
     data = {"month": m0.isoformat()[:7], "reach": sum(i["views"] for i in month), "posts": len(month),
             "prev_reach": sum(i["views"] for i in prev), "spark": [by_day[d] for d in days],

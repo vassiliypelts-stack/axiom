@@ -21,7 +21,9 @@ import requests
 from db import database
 
 YT_CHANNEL = "UCslPOOZ3ThXFUFcIiNFKcEg"   # @therealvassiliy — основной канал (решение Василия 12.12.2026)
-IG_SECOND = "abex.kz"                     # второй Instagram: сравниваем охват с therealvassiliy
+IG_MAIN = "aivassiliy"                    # основной Instagram (решение Василия 22.12.2026)
+IG_REAL = "therealvassiliy"               # прежний основной — оставлен для сравнения (токен Meta от него)
+IG_SECOND = "abex.kz"                     # второй Instagram для сравнения
 TIMEOUT = 30
 
 
@@ -43,6 +45,12 @@ def _factory() -> tuple[dict, dict, Path]:
 
 
 def _instagram(cfg: dict, env: dict, base: Path) -> int | None:
+    """Основной Instagram (aivassiliy): подписчики через business_discovery токеном therealvassiliy."""
+    bd = ig_discovery(cfg, IG_MAIN, media=1)
+    return int(bd["followers_count"]) if bd and "followers_count" in bd else None
+
+
+def _instagram_real(cfg: dict, env: dict, base: Path) -> int | None:
     if not (cfg.get("meta_ig_user_id") and cfg.get("meta_page_token")):
         return None
     ver = cfg.get("meta_graph_version") or "v27.0"
@@ -149,7 +157,7 @@ def _tiktok(cfg: dict, env: dict, base: Path) -> int | None:
     return int(m.group(1)) if m else None
 
 
-SOURCES = {"instagram": _instagram, "tiktok": _tiktok, "instagram_abex": _instagram_abex, "threads": _threads, "youtube": _youtube,
+SOURCES = {"instagram": _instagram, "instagram_real": _instagram_real, "tiktok": _tiktok, "instagram_abex": _instagram_abex, "threads": _threads, "youtube": _youtube,
            "telegram": _telegram, "vk": _vk}
 
 
@@ -157,6 +165,9 @@ def _ensure(conn) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS content_followers ("
                  "day TEXT NOT NULL, platform TEXT NOT NULL, n INTEGER, "
                  "ts TEXT DEFAULT (datetime('now')), PRIMARY KEY(day, platform))")
+    # 22.12.2026: «instagram» теперь aivassiliy; прежняя история (therealvassiliy) переезжает в instagram_real
+    if not conn.execute("SELECT 1 FROM content_followers WHERE platform='instagram_real' LIMIT 1").fetchone():
+        conn.execute("UPDATE content_followers SET platform='instagram_real' WHERE platform='instagram'")
 
 
 def collect() -> dict:

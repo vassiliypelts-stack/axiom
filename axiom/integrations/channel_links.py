@@ -21,7 +21,7 @@ from integrations.content_followers import _factory
 # Куда ведём из соцсетей: канал ИИ-Прорыв (решение Василия 12.12.2026; не @neiro24x7 из config завода)
 CHANNEL = "@winresult"
 
-SOURCES = [("instagram", "Instagram therealvassiliy"), ("instagram_abex", "Instagram abex.kz"),
+SOURCES = [("instagram", "Instagram aivassiliy"), ("instagram_real", "Instagram therealvassiliy"), ("instagram_abex", "Instagram abex.kz"),
            ("youtube", "YouTube"), ("tiktok", "TikTok"), ("threads", "Threads"), ("vk", "VK")]
 
 

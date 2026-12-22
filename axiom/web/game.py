@@ -817,6 +817,33 @@ def jarvis_reflection(data: dict = Body(...)) -> JSONResponse:
     return jarvis_today() if not data.get("day") else JSONResponse({"ok": True, "day": data["day"]})
 
 
+@router.post("/jarvis/notify_dm")
+async def jarvis_notify_dm(data: dict = Body(...)) -> JSONResponse:
+    """Напоминание Джарвиса — в личку Василию от служебного аккаунта (22.12.2026).
+
+    Василий почти не заходит в чат бота Джарвиса, а личку видит всегда, поэтому события
+    календаря и напоминания дублируются туда. Получатель ТОЛЬКО он: тот же один номер
+    (988, notify_critical_target), что и у тревог сторожей, никаких третьих лиц.
+    Отправитель — служебный аккаунт из notify_sender_account_id. Без паузы по ключу:
+    каждое напоминание должно дойти."""
+    from channels import notify
+    text = str(data.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"error": "пустой текст"}, status_code=400)
+    with database.get_conn() as conn:
+        sender_id, _ = notify._owner_route(conn, None)
+        target = (database.get_setting(conn, notify.CRITICAL_TARGET_SETTING, "") or "").strip() \
+            or notify.CRITICAL_TARGET_DEFAULT
+    if not sender_id:
+        return JSONResponse({"error": "не настроен служебный аккаунт (notify_sender_account_id)"},
+                            status_code=503)
+    try:
+        await notify._send_to_owner(sender_id, target, text[:3500], "Джарвис: напоминание", 0)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)[:200]}, status_code=500)
+    return JSONResponse({"ok": True})
+
+
 @router.post("/api/game/month")
 def api_month(data: dict = Body(...)) -> JSONResponse:
     month = data.get("month")

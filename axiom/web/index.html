@@ -10084,7 +10084,19 @@ function renderCampList(mount,camps){
   // Свёрнутые карточки помним в браузере: за ними остаются заголовок, статус и полоса прогресса.
   const _cc=(()=>{try{return new Set(JSON.parse(localStorage.getItem("campCollapsed")||"[]"));}catch(e){return new Set();}})();
   const _ccSave=()=>{try{localStorage.setItem("campCollapsed",JSON.stringify([..._cc]));}catch(e){}};
-  const allBar=camps.length>1?`<div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px">
+  // Порядок карточек (приоритет) помним в браузере: id в порядке сверху вниз. Новые кампании — наверх.
+  const _ord=(()=>{try{return JSON.parse(localStorage.getItem("campOrder")||"[]");}catch(e){return [];}})();
+  const _ordSave=ids=>{try{localStorage.setItem("campOrder",JSON.stringify(ids));}catch(e){}};
+  if(_ord.length){
+    const pos=new Map(_ord.map((id,i)=>[id,i]));
+    camps=camps.map((c,i)=>[c,i]).sort((x,y)=>{
+      const px=pos.has(x[0].id)?pos.get(x[0].id):-1, py=pos.has(y[0].id)?pos.get(y[0].id):-1;
+      return px!==py?px-py:x[1]-y[1];}).map(x=>x[0]);
+  }
+  const allBar=camps.length>1?`<div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <select class="camp-sort" title="Отсортировать карточки одним кликом (дальше можно двигать стрелками ▲▼)" style="padding:4px 8px">
+        <option value="">Сортировка…</option><option value="pct-desc">Прогресс: больше → меньше</option><option value="pct-asc">Прогресс: меньше → больше</option>
+        <option value="name">По названию А→Я</option><option value="queue">Больше в очереди — выше</option><option value="status">Идущие — выше</option></select>
       <button class="camp-all" data-act="collapse" title="Свернуть все карточки до заголовка и полосы прогресса">▴ Свернуть все</button>
       <button class="camp-all" data-act="expand" title="Развернуть все карточки">▾ Развернуть все</button></div>`:"";
   mount.innerHTML=allBar+camps.map(c=>{
@@ -10115,6 +10127,7 @@ function renderCampList(mount,camps){
     const barColor=(c.status==='done'||pct>=100)?'var(--green)':(isRunning?'linear-gradient(90deg,var(--green),#5fd08a)':'#8a93a6');
     const head=`<div class="camp-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <button class="camp-tg" data-id="${c.id}" aria-expanded="${collapsed?"false":"true"}" title="Свернуть / развернуть карточку" style="width:32px;height:32px;padding:0;font-size:15px;line-height:1;flex:none">${collapsed?"▸":"▾"}</button>
+        <span style="display:inline-flex;flex-direction:column;gap:2px;flex:none"><button class="camp-mv" data-dir="-1" data-id="${c.id}" title="Выше по приоритету" style="width:32px;height:15px;padding:0;font-size:10px;line-height:1">▲</button><button class="camp-mv" data-dir="1" data-id="${c.id}" title="Ниже по приоритету" style="width:32px;height:15px;padding:0;font-size:10px;line-height:1">▼</button></span>
         <div style="flex:1 1 220px;min-width:180px"><b style="font-size:15px">${esc(c.name)}</b> <span class="badge ${stCls}">${CST[c.status]||c.status}</span></div>
         <div style="flex:2 1 280px;min-width:220px;display:flex;align-items:center;gap:10px" title="отправлено ${done} из ${total} · в очереди ${left}">
           <div style="position:relative;flex:1;background:var(--bg);border:1px solid var(--border);border-radius:20px;height:20px;overflow:hidden">
@@ -10174,6 +10187,32 @@ function renderCampList(mount,camps){
     b.textContent=hide?"▸":"▾";b.setAttribute("aria-expanded",hide?"false":"true");
     if(hide)_cc.add(id);else _cc.delete(id);_ccSave();
   });
+  // Перестановка: двигаем сами карточки в DOM (внутренности — отчёты, лиды — не перерисовываются).
+  const _cards=()=>[...mount.querySelectorAll(":scope > .card[id^='camp-card-']")];
+  const _saveOrder=()=>_ordSave(_cards().map(el=>+el.id.slice(10)));
+  const _place=(card,before)=>{
+    const form=card.nextElementSibling&&card.nextElementSibling.id==="c-form"?card.nextElementSibling:null;
+    mount.insertBefore(card,before);if(form)card.insertAdjacentElement("afterend",form);
+  };
+  mount.querySelectorAll(".camp-mv").forEach(b=>b.onclick=()=>{
+    const card=document.getElementById("camp-card-"+b.dataset.id),list=_cards(),i=list.indexOf(card),dir=+b.dataset.dir;
+    if(i<0)return;
+    if(dir<0&&i>0)_place(card,list[i-1]);
+    else if(dir>0&&i<list.length-1){const nx=list[i+1],nf=nx.nextElementSibling&&nx.nextElementSibling.id==="c-form"?nx.nextElementSibling:null;_place(card,nf?nf.nextElementSibling:nx.nextElementSibling);}
+    else return;
+    _saveOrder();card.scrollIntoView({block:"nearest",behavior:"smooth"});
+  });
+  const _sortSel=mount.querySelector(".camp-sort");
+  if(_sortSel)_sortSel.onchange=()=>{
+    const m=_sortSel.value;if(!m)return;
+    const by=new Map(camps.map(c=>[c.id,c])),pctOf=c=>{const t=c.sent+c.audience;return t?c.sent/t:0;};
+    const keys={"pct-desc":(a,b)=>pctOf(b)-pctOf(a),"pct-asc":(a,b)=>pctOf(a)-pctOf(b),
+      "name":(a,b)=>String(a.name).localeCompare(String(b.name),"ru"),"queue":(a,b)=>b.audience-a.audience,
+      "status":(a,b)=>(b.status==="running")-(a.status==="running")};
+    const sorted=[...camps].sort(keys[m]);
+    sorted.forEach(c=>{const el=document.getElementById("camp-card-"+c.id);if(el)_place(el,null);});
+    _saveOrder();_sortSel.value="";
+  };
   mount.querySelectorAll(".camp-all").forEach(b=>b.onclick=()=>{
     const hide=b.dataset.act==="collapse";
     mount.querySelectorAll(".camp-tg").forEach(t=>{

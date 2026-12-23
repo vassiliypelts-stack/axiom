@@ -9717,6 +9717,9 @@ def campaign_update(cid: int, payload: dict = Body(...)) -> JSONResponse:
         if "warm_ladder" in payload:
             conn.execute("UPDATE campaigns SET warm_ladder=? WHERE id=?",
                          (1 if payload.get("warm_ladder") else 0, cid))
+        if "human_rhythm" in payload:
+            conn.execute("UPDATE campaigns SET human_rhythm=? WHERE id=?",
+                         (1 if payload.get("human_rhythm") else 0, cid))
         if "opener_voice_id" in payload:
             ov = payload.get("opener_voice_id")
             conn.execute("UPDATE campaigns SET opener_voice_id=? WHERE id=?",

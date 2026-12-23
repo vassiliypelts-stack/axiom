@@ -851,6 +851,50 @@ FLOOD_TRICKLE_AT = 3
 FLOOD_TRICKLE_PAUSE_HOURS = 24
 
 
+# --- ЧЕЛОВЕЧЕСКИЙ РИТМ (решение владельца 23.12.2026) ---------------------------
+# Ровное «1 в день» у десятков номеров сразу — машинный почерк. Включается на
+# кампании флагом human_rhythm. Без хранения состояния: по (номер, неделя) хеш
+# выбирает узор из набора и сдвиг, поэтому узор у каждого номера свой и раз в
+# 7 дней меняется. 1 = слать сегодня (одно новое касание), 0 = пауза.
+#   A. Чистые номера (PeerFlood не было): почти каждый день, иногда день отдыха.
+#   B. Номера с историей PeerFlood: растущие паузы 1/2/2/3 дня (в разном порядке).
+RHYTHM_EPOCH_DAYS = 7
+_RHYTHM_BASE = datetime(2026, 1, 5).date()   # понедельник — точка отсчёта недель
+_RHYTHM_A = (
+    (1,), (1,), (1,),                        # каждый день — самый частый
+    (1, 1, 0), (1, 1, 0),                    # два дня подряд, день отдыха
+    (1, 0),                                  # через день
+    (1, 1, 1, 0, 1, 1, 0),
+)
+def _gaps_mask(gaps) -> tuple[int, ...]:
+    out: list[int] = []
+    for g in gaps:
+        out += [1] + [0] * g
+    return tuple(out)
+_RHYTHM_B = (
+    _gaps_mask((1, 2, 2, 3)),                # пример владельца: 1,2,2,3
+    _gaps_mask((2, 1, 3, 2)),
+    _gaps_mask((2, 2, 1, 3)),
+    _gaps_mask((3, 1, 2, 2)),
+    _gaps_mask((1, 3, 2, 2)),
+)
+
+
+def _rhythm_today(account_id: int, floods: int, today=None) -> tuple[bool, str]:
+    """Можно ли номеру слать сегодня: (да/нет, пояснение для лога)."""
+    import hashlib
+    d = today or datetime.utcnow().date()
+    day = (d - _RHYTHM_BASE).days
+    epoch = day // RHYTHM_EPOCH_DAYS
+    h = hashlib.sha256(f"{int(account_id)}:{epoch}".encode()).digest()
+    pats = _RHYTHM_B if int(floods or 0) >= 1 else _RHYTHM_A
+    pat = pats[h[0] % len(pats)]
+    phase = int.from_bytes(h[1:3], "big") % len(pat)
+    on = bool(pat[(day + phase) % len(pat)])
+    name = "".join("●" if x else "·" for x in pat)
+    return on, f"узор недели {epoch}: {name}"
+
+
 def _age_cap(days_alive, cap: int) -> tuple[int, str | None]:
     """(разрешённая норма, пояснение-если-срезали) для номера возрастом days_alive."""
     try:
@@ -1367,11 +1411,23 @@ async def run(cid: int, limit: int, test: bool = False,
                 print(f"[{label}] 💧 PeerFlood {acc['floods']}-й раз — норма 1 в сутки "
                       f"вместо {acc_cap}")
                 acc_cap = 1
-            # Бонус за чистый день (см. CLEAN_DAY_BONUS): норма выбрана, PeerFlood
-            # сегодня не было, с прошлого письма прошло BONUS_GAP_HOURS — ещё одно.
             aid = int(acc["id"])
             sent_n = sent_today_by_account.get(aid, 0)
-            if (not test and not recovering and not trickle and CLEAN_DAY_BONUS
+            # Человеческий ритм (флаг кампании human_rhythm): в день паузы норма 0.
+            # Если номер уже слал сегодня (рестарт), день не отнимаем — докручиваем норму.
+            rest_day = False
+            if not test and camp.get("human_rhythm"):
+                on, why_rhythm = _rhythm_today(aid, acc.get("floods"))
+                if not on and sent_n == 0:
+                    rest_day = True
+                    acc_cap = 0
+                    print(f"[{label}] 😴 день отдыха ({why_rhythm})")
+                elif on and acc_cap > 1:
+                    acc_cap = 1       # ритм = одно новое касание в рабочий день
+            # Бонус за чистый день (см. CLEAN_DAY_BONUS): норма выбрана, PeerFlood
+            # сегодня не было, с прошлого письма прошло BONUS_GAP_HOURS — ещё одно.
+            if (not test and not recovering and not trickle and not rest_day
+                    and not camp.get("human_rhythm") and CLEAN_DAY_BONUS
                     and sent_n >= acc_cap
                     and aid not in flooded_today
                     and last_sent_hours_ago.get(aid, 0) >= BONUS_GAP_HOURS):

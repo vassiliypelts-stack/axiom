@@ -38,7 +38,7 @@ from integrations import content_resources
 from integrations import content_ideas
 from integrations import content_autodm
 from integrations import content_videos
-from integrations import content_video_plan
+from integrations import content_video_plan as video_publish_plan
 from agent import llm
 
 router = APIRouter()
@@ -448,7 +448,7 @@ def content_videos_summary() -> JSONResponse:
 def content_video_publish_plan() -> JSONResponse:
     """План выхода роликов по аккаунтам (лист ПЛАН-РОЛИКОВ, только чтение)."""
     try:
-        return JSONResponse(content_video_plan.summary())
+        return JSONResponse(video_publish_plan.summary())
     except Exception as e:  # noqa: BLE001
         return _fail(e, 502)
 

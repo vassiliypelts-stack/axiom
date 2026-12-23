@@ -10081,7 +10081,13 @@ function renderCampList(mount,camps){
     if(anchor)anchor.insertAdjacentElement("afterend",openForm);
   }
   if(!camps.length){mount.innerHTML='<div class="empty">Кампаний нет — создай первую кнопкой выше</div>';return;}
-  mount.innerHTML=camps.map(c=>{
+  // Свёрнутые карточки помним в браузере: за ними остаются заголовок, статус и полоса прогресса.
+  const _cc=(()=>{try{return new Set(JSON.parse(localStorage.getItem("campCollapsed")||"[]"));}catch(e){return new Set();}})();
+  const _ccSave=()=>{try{localStorage.setItem("campCollapsed",JSON.stringify([..._cc]));}catch(e){}};
+  const allBar=camps.length>1?`<div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px">
+      <button class="camp-all" data-act="collapse" title="Свернуть все карточки до заголовка и полосы прогресса">▴ Свернуть все</button>
+      <button class="camp-all" data-act="expand" title="Развернуть все карточки">▾ Развернуть все</button></div>`:"";
+  mount.innerHTML=allBar+camps.map(c=>{
     const left=c.audience, done=c.sent;
     const pct=(done+left)?Math.round(done/(done+left)*100):0;
     // «Идёт» пульсирует, только если реально ЕСТЬ что слать прямо сейчас (left>0) —
@@ -10104,17 +10110,29 @@ function renderCampList(mount,camps){
     const lastTxt=c.last_sent_at?` · последняя отправка ${rel(c.last_sent_at)}`:" · ещё ни одной отправки";
     const hasPrompt=c.agent_prompt?'<span class="badge b-active">🤖 промпт задан</span>':'<span class="badge b-nurture">промпт не задан</span>';
     const hasKp=c.kp_file?'<span class="badge b-active">📎 КП-файл</span>':'';
-    return `<div class="card" id="camp-card-${c.id}" style="margin-bottom:12px">
+    const total=done+left;
+    const collapsed=_cc.has(c.id);
+    const barColor=(c.status==='done'||pct>=100)?'var(--green)':(isRunning?'linear-gradient(90deg,var(--green),#5fd08a)':'#8a93a6');
+    const head=`<div class="camp-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <button class="camp-tg" data-id="${c.id}" aria-expanded="${collapsed?"false":"true"}" title="Свернуть / развернуть карточку" style="width:32px;height:32px;padding:0;font-size:15px;line-height:1;flex:none">${collapsed?"▸":"▾"}</button>
+        <div style="flex:1 1 220px;min-width:180px"><b style="font-size:15px">${esc(c.name)}</b> <span class="badge ${stCls}">${CST[c.status]||c.status}</span></div>
+        <div style="flex:2 1 280px;min-width:220px;display:flex;align-items:center;gap:10px" title="отправлено ${done} из ${total} · в очереди ${left}">
+          <div style="position:relative;flex:1;background:var(--bg);border:1px solid var(--border);border-radius:20px;height:20px;overflow:hidden">
+            <div style="height:100%;width:${pct}%;background:${barColor};border-radius:20px;transition:width .4s"></div>
+            <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg)">${pct}%</span></div>
+          <span class="mono" style="font-size:12px;white-space:nowrap"><b>${done}</b> из ${total}</span>
+        </div>
+      </div>`;
+    return `<div class="card" id="camp-card-${c.id}" style="margin-bottom:12px">${head}
+      <div class="camp-body" style="margin-top:12px;${collapsed?"display:none":""}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap">
         <div style="flex:1;min-width:240px">
-          <b>${esc(c.name)}</b> <span class="badge ${stCls}">${CST[c.status]||c.status}</span> ${hasPrompt} ${hasKp}
+          <div style="margin-bottom:2px">${hasPrompt} ${hasKp}</div>
           <div class="sub" style="margin:4px 0 8px">${esc(c.product||"")} · ${(c.channel||"").split(",").map(x=>CH_RU[x.trim()]||x.trim()).filter(Boolean).join(" + ")||"—"} · создана ${c.created_at?fmt(c.created_at):"—"}</div>
           ${isRunning?`<div class="sub" style="margin-bottom:4px">${todayTxt}${lastTxt}</div>`:""}
           <div class="sub mono">отправлено ${done} · в очереди ${left}${c.paused?` · <span style="color:#c0392b" title="кнопка «снять все» в окне «Кто в рассылке» отключила эти контакты именно у этой кампании — вернуть галочкой там или пачкой ниже">снято вручную: ${c.paused}</span>
             <input type="number" value="3" min="1" max="${c.paused}" id="cl-batch-${c.id}" style="max-width:56px;margin-left:8px" title="сколько контактов открыть из паузы за раз">
             <button class="cl-openbatch" data-id="${c.id}" title="Снять паузу ровно с N контактов — остальные останутся в паузе. Посмотри, как проходят эти диалоги, поправь промпт если нужно, и открой следующую пачку">▶ Открыть пачку</button>`:""}</div>
-          <div style="background:var(--bg);border:1px solid var(--border);border-radius:20px;height:8px;margin-top:6px;overflow:hidden;max-width:340px">
-            <div style="height:100%;width:${pct}%;background:var(--green)"></div></div>
         </div>
         <div class="ttoolbar" style="margin:0">
           <button class="cl-edit" data-id="${c.id}">⚙ Настроить</button>
@@ -10146,8 +10164,24 @@ function renderCampList(mount,camps){
         <div class="cprog" id="econ-${c.id}" style="margin-top:12px"></div>
         <div class="cprog" id="report-${c.id}" style="margin-top:12px"></div>
         <div class="cprog" id="leads-${c.id}" style="margin-top:12px"></div>
-        <div class="cprog" id="warm-${c.id}" style="margin-top:12px"></div></div>`;
+        <div class="cprog" id="warm-${c.id}" style="margin-top:12px"></div></div></div>`;
   }).join("");
+  mount.querySelectorAll(".camp-tg").forEach(b=>b.onclick=()=>{
+    const id=+b.dataset.id,card=document.getElementById("camp-card-"+id),body=card&&card.querySelector(".camp-body");
+    if(!body)return;
+    const hide=body.style.display!=="none";
+    body.style.display=hide?"none":"";
+    b.textContent=hide?"▸":"▾";b.setAttribute("aria-expanded",hide?"false":"true");
+    if(hide)_cc.add(id);else _cc.delete(id);_ccSave();
+  });
+  mount.querySelectorAll(".camp-all").forEach(b=>b.onclick=()=>{
+    const hide=b.dataset.act==="collapse";
+    mount.querySelectorAll(".camp-tg").forEach(t=>{
+      const id=+t.dataset.id,body=document.getElementById("camp-card-"+id).querySelector(".camp-body");
+      body.style.display=hide?"none":"";t.textContent=hide?"▸":"▾";t.setAttribute("aria-expanded",hide?"false":"true");
+      if(hide)_cc.add(id);else _cc.delete(id);
+    });_ccSave();
+  });
   mount.querySelectorAll(".cl-edit").forEach(b=>b.onclick=()=>window.__campEdit(+b.dataset.id));
   mount.querySelectorAll(".cl-wiz").forEach(b=>b.onclick=()=>startWizardEdit(+b.dataset.id));
   mount.querySelectorAll(".cl-pre").forEach(b=>b.onclick=async()=>{

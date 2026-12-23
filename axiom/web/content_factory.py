@@ -38,6 +38,7 @@ from integrations import content_resources
 from integrations import content_ideas
 from integrations import content_autodm
 from integrations import content_videos
+from integrations import content_video_plan
 from agent import llm
 
 router = APIRouter()
@@ -439,6 +440,15 @@ def content_stories_summary() -> JSONResponse:
 def content_videos_summary() -> JSONResponse:
     try:
         return JSONResponse(content_videos.summary())
+    except Exception as e:  # noqa: BLE001
+        return _fail(e, 502)
+
+
+@router.get("/api/content/video/publish-plan")
+def content_video_publish_plan() -> JSONResponse:
+    """План выхода роликов по аккаунтам (лист ПЛАН-РОЛИКОВ, только чтение)."""
+    try:
+        return JSONResponse(content_video_plan.summary())
     except Exception as e:  # noqa: BLE001
         return _fail(e, 502)
 

@@ -4907,7 +4907,7 @@ function wireContentText(v,s){
 // после того, как владелец проверил бриф и задачи.
 let VCF_TAB="summary",VCF_IDEAS=null;
 // Вкладки в порядке работы: идея → тренды/доноры → сценарий → план → результат → автоответы.
-const VCF_TABS=[["summary","Сводка"],["ideas","Идеи"],["trends","Тренды"],["sources","Доноры"],["create","Создание"],["plan","План публикаций"],["reels","Результаты"],["autodm","Автоответы"]];
+const VCF_TABS=[["summary","Сводка"],["ideas","Идеи"],["trends","Тренды"],["sources","Доноры"],["create","Создание"],["plan","План публикаций"],["pubplan","План выхода"],["reels","Результаты"],["autodm","Автоответы"]];
 function vcfTabs(){
   const waiting=VCF_IDEAS?VCF_IDEAS.filter(x=>x.status==="ждёт").length:0;
   return `<div class="ttoolbar vf-tabs" style="margin-bottom:14px">${VCF_TABS.map(([k,l])=>`<button id="vcf-${k}" class="${VCF_TAB===k?'primary':'ghost'}">${l}${k==="ideas"&&waiting?` <span class="vf-cnt">${waiting}</span>`:""}</button>`).join("")}</div>`;
@@ -5771,6 +5771,7 @@ async function viewContentVideo(v){
   if(VCF_TAB==="sources")return viewVideoSources(v);
   if(VCF_TAB==="create")return viewVideoCreate(v);
   if(VCF_TAB==="plan")return viewVideoPlan(v);
+  if(VCF_TAB==="pubplan")return viewVideoPubPlan(v);
   v.innerHTML=vcfTabs()+`<div class="empty">Загружаю видео-завод…</div>`;vcfBindTabs(v);
   // Идеи и результаты читаются из Google-таблицы (медленно) — подгружаем параллельно и дорисовываем.
   const ideasP=api("/api/content/ideas").catch(e=>({error:e.message}));
@@ -5901,6 +5902,69 @@ async function viewVideoSources(v){
   const save=v.querySelector("#vc-source-save");save.onclick=async()=>{const note=v.querySelector("#vc-source-note"),data={platform:v.querySelector("#vc-source-platform").value,name:v.querySelector("#vc-source-name").value.trim(),url:v.querySelector("#vc-source-url").value.trim(),daily_limit:v.querySelector("#vc-source-limit").value};save.disabled=true;note.textContent="сохраняю…";try{const r=await fetch("/api/content/video/sources",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}),d=await r.json();if(!r.ok||d.error)note.textContent="⚠️ "+(d.error||"Ошибка");else viewVideoSources(v)}catch(e){note.textContent="⚠️ "+e.message}finally{save.disabled=false}};
   const analyze=v.querySelector("#vc-donor-analyze");analyze.onclick=async()=>{const url=v.querySelector("#vc-donor-url").value.trim(),notes=v.querySelector("#vc-donor-notes").value.trim(),note=v.querySelector("#vc-donor-note"),out=v.querySelector("#vc-donor-result");if(!url){note.textContent="Вставьте ссылку на конкретный ролик.";return;}analyze.disabled=true;note.textContent="ИИ разбирает ролик…";try{const r=await api("/api/content/video/analyze-donor",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,notes})});if(r.error){note.textContent="⚠️ "+r.error;}else{const analysis=r.analysis||r.item?.analysis||"";note.textContent="Готово. Теперь можно передать этот разбор в оригинальный сценарий.";out.innerHTML=`<div class="cf-best"><b>Донорский разбор — не копируйте дословно</b><pre style="white-space:pre-wrap;font:inherit;line-height:1.55">${vcfMd(analysis)}</pre><button class="primary vc-use-analysis">Создать оригинальный сценарий по этому разбору</button></div>`;out.querySelector(".vc-use-analysis").onclick=()=>{localStorage.setItem("axiom_video_donor_context",JSON.stringify({url,analysis}));VCF_TAB="create";viewContentVideo(v);};}}catch(e){note.textContent="⚠️ "+e.message}finally{analyze.disabled=false}};
   v.querySelectorAll("[data-vradar]").forEach(b=>b.onclick=()=>{VCF_DONOR_PERIOD=Number(b.dataset.vradar);viewVideoSources(v);});v.querySelectorAll(".vc-radar-analyze").forEach(b=>b.onclick=()=>{v.querySelector("#vc-donor-url").value=b.dataset.url;v.querySelector("#vc-donor-notes").focus();});
+}
+let PP_FILTER="",PP_ITEMS=[];
+const PP_ACCOUNTS=["YouTube основной","YouTube тест","Instagram aivassiliy","Instagram therealvassiliy","Instagram realvasiliy","TikTok","ВКонтакте","Threads"];
+const PP_ST={"вышло":["ok","✓","Вышло"],"в плане":["plan","◷","В плане"],"внимание":["err","!","Внимание"]};
+function ppDays(items){
+  const iso=d=>d.toISOString().slice(0,10),today=iso(new Date());
+  const ds=items.map(x=>x.date).filter(Boolean).sort();
+  let a=ds.length?ds[0]:today,b=ds.length?ds[ds.length-1]:today;
+  if(b<today)b=today;
+  const out=[];let d=new Date(a+"T12:00:00");const end=new Date(b+"T12:00:00");
+  while(d<=end&&out.length<31){out.push(iso(d));d.setDate(d.getDate()+1);}
+  return out;
+}
+function ppShort(iso){return iso.slice(8,10)+"."+iso.slice(5,7);}
+function ppDetail(x){
+  const st=PP_ST[x.status]||PP_ST["в плане"];
+  return `<div class="pp-det-h"><b>${esc(x.video)}</b> · ${esc(x.account)}</div>
+    <div class="pp-det-r"><span class="pp-badge pp-${st[0]}">${st[1]} ${st[2]}</span> ${esc(x.date?ppShort(x.date):"без даты")}${x.time?" "+esc(x.time):""}</div>
+    ${x.note?`<div class="pp-det-n">${esc(x.note)}</div>`:""}
+    ${x.link?`<div class="pp-det-n"><a href="${esc(x.link)}" target="_blank" rel="noopener">Открыть ролик</a></div>`:""}`;
+}
+async function viewVideoPubPlan(v){
+  v.innerHTML=vcfTabs()+`<div class="empty">Читаю лист ПЛАН-РОЛИКОВ…</div>`;vcfBindTabs(v);
+  let d;try{d=await api("/api/content/video/publish-plan");}catch(e){d={error:e.message};}
+  if(d.error){v.innerHTML=vcfTabs()+`<div class="empty">⚠️ ${esc(d.error)}</div>`;vcfBindTabs(v);return;}
+  if(!d.ready){v.innerHTML=vcfTabs()+`<div class="empty">План выхода пока пуст. Лист ПЛАН-РОЛИКОВ ещё не создан: его заполняет контент-завод.</div>`;vcfBindTabs(v);return;}
+  const all=d.items||[];PP_ITEMS=all;
+  const items=PP_FILTER?all.filter(x=>x.status===PP_FILTER):all;
+  const days=ppDays(all),today=new Date().toISOString().slice(0,10);
+  const accs=[...PP_ACCOUNTS];(d.accounts||[]).forEach(a=>{if(!accs.includes(a))accs.push(a);});
+  const c=d.counts||{};
+  const chip=(val,l)=>`<button class="cf-chip${PP_FILTER===val?" on":""}" data-ppf="${esc(val)}" style="min-height:44px;padding:0 16px">${l}</button>`;
+  const cell=(a,day)=>{
+    const xs=items.map((x,i)=>[x,i]).filter(([x])=>x.account===a&&x.date===day);
+    if(!xs.length)return `<td class="pp-c${day===today?" pp-today":""}"></td>`;
+    return `<td class="pp-c${day===today?" pp-today":""}">${xs.map(([x])=>{const st=PP_ST[x.status]||PP_ST["в плане"];const k=all.indexOf(x);return `<button class="pp-cell pp-${st[0]}" data-ppi="${k}" title="${esc(x.video)}">${st[1]} ${esc(x.video)}</button>`;}).join("")}</td>`;
+  };
+  const grid=`<div class="pp-grid" style="overflow-x:auto"><table class="cf-table pp-table"><thead><tr><th class="pp-sticky">Аккаунт</th>${days.map(day=>`<th class="${day===today?"pp-today":""}">${ppShort(day)}${day===today?" · сегодня":""}</th>`).join("")}</tr></thead><tbody>${accs.map(a=>`<tr><th class="pp-sticky">${esc(a)}</th>${days.map(day=>cell(a,day)).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const list=`<div class="pp-list">${[...days].reverse().map(day=>{
+    const xs=items.filter(x=>x.date===day);if(!xs.length)return "";
+    return `<div class="pp-day${day===today?" pp-today":""}"><div class="pp-day-h">${ppShort(day)}${day===today?" · сегодня":""}</div>${xs.map(x=>{const st=PP_ST[x.status]||PP_ST["в плане"];const k=all.indexOf(x);return `<button class="pp-row pp-${st[0]}" data-ppi="${k}"><span>${st[1]}</span><span><b>${esc(x.video)}</b> · ${esc(x.account)}</span></button>`;}).join("")}</div>`;
+  }).join("")||`<div class="empty">Нет роликов под этот фильтр.</div>`}</div>`;
+  v.innerHTML=vcfTabs()+`<style>
+    .pp-table th,.pp-table td{padding:8px;white-space:nowrap;vertical-align:top}.pp-sticky{position:sticky;left:0;background:var(--bg,#0f1115);z-index:1;text-align:left}
+    .pp-today{background:rgba(255,200,0,.08)}
+    .pp-cell,.pp-row{display:flex;gap:8px;align-items:center;width:100%;min-height:44px;margin:0 0 8px;padding:8px 16px;border-radius:8px;border:1px solid transparent;font-size:13px;cursor:pointer;color:inherit;text-align:left}
+    .pp-ok{background:rgba(52,199,89,.18);border-color:rgba(52,199,89,.5)}.pp-plan{background:rgba(255,204,0,.16);border-color:rgba(255,204,0,.5)}.pp-err{background:rgba(255,69,58,.18);border-color:rgba(255,69,58,.55)}
+    .pp-badge{display:inline-block;padding:4px 8px;border-radius:8px}
+    .pp-det{margin-top:16px;padding:16px;border-radius:8px;min-height:64px}.pp-det-h{margin-bottom:8px}.pp-det-r,.pp-det-n{margin-top:8px}
+    .pp-list{display:none}.pp-day{margin-bottom:16px}.pp-day-h{font-weight:600;margin-bottom:8px}
+    @media(max-width:720px){.pp-grid{display:none}.pp-list{display:block}}
+  </style>
+  <section class="dash-glass dash-card car-sec"><div class="dash-chh"><h3>План выхода роликов</h3><span class="sub">по аккаунтам и дням</span></div>
+    <div class="dash-tiles">${cfTile(c["вышло"]||0,"вышло","")}${cfTile(c["в плане"]||0,"в плане","")}${cfTile(c["внимание"]||0,"требуют внимания","")}</div></section>
+  <section class="dash-glass tr-filters"><div class="tr-fg"><span>Показать</span>${chip("","Все")}${chip("вышло","Вышло")}${chip("в плане","В плане")}${chip("внимание","Внимание")}</div>
+    <div style="margin-top:16px"><button class="primary" id="pp-add" style="min-height:48px;padding:0 24px">Поставить в план</button></div></section>
+  <section class="dash-glass dash-card car-sec">${grid}${list}
+    <div class="pp-det dash-glass" id="pp-det"><span class="sub">Нажмите на ролик в таблице, чтобы увидеть детали.</span></div></section>`;
+  vcfBindTabs(v);
+  v.querySelectorAll("[data-ppf]").forEach(b=>b.onclick=()=>{PP_FILTER=b.dataset.ppf;viewVideoPubPlan(v);});
+  const det=v.querySelector("#pp-det");
+  v.querySelectorAll("[data-ppi]").forEach(b=>b.onclick=()=>{const x=PP_ITEMS[+b.dataset.ppi];if(x)det.innerHTML=ppDetail(x);det.scrollIntoView({block:"nearest"});});
+  v.querySelector("#pp-add").onclick=()=>{det.innerHTML=`<div class="pp-det-h"><b>Как поставить ролик в план</b></div><div class="pp-det-n">Напишите Claude в чате: «поставь ролик … на дату … в аккаунты …». План ведёт контент-завод, этот экран только показывает его. Ничего не публикуется без вашего «да».</div>`;det.scrollIntoView({block:"nearest"});};
 }
 let VCF_PLAN_PLATFORM="",VCF_PLAN_STATUS="",VCF_PLAN_EDIT_ID="";
 function vcfPlanStatus(s){const names={brief:"бриф",production:"в продакшне",review:"на проверке",scheduled:"запланирован",published:"опубликован"};return `<span class="tag">${esc(names[s]||s)}</span>`;}

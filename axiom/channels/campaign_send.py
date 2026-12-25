@@ -895,6 +895,21 @@ def _rhythm_today(account_id: int, floods: int, today=None) -> tuple[bool, str]:
     return on, f"узор недели {epoch}: {name}"
 
 
+RHYTHM_DOUBLE_PCT = 40   # доля рабочих дней, когда чистый номер шлёт 2 вместо 1
+
+
+def _rhythm_load(account_id: int, floods: int, today=None) -> int:
+    """Сколько новых касаний в рабочий день: 1 или 2 (решение владельца 25.12.2026).
+    Хеш (номер, дата) — без хранения состояния, переживает рестарт, у каждого номера
+    свой хаотичный порядок. Номера с историей PeerFlood — всегда 1."""
+    import hashlib
+    if int(floods or 0) >= 1:
+        return 1
+    d = today or datetime.utcnow().date()
+    h = hashlib.sha256(f"load:{int(account_id)}:{d.isoformat()}".encode()).digest()
+    return 2 if (h[0] % 100) < RHYTHM_DOUBLE_PCT else 1
+
+
 def _age_cap(days_alive, cap: int) -> tuple[int, str | None]:
     """(разрешённая норма, пояснение-если-срезали) для номера возрастом days_alive."""
     try:
@@ -1423,7 +1438,8 @@ async def run(cid: int, limit: int, test: bool = False,
                     acc_cap = 0
                     print(f"[{label}] 😴 день отдыха ({why_rhythm})")
                 elif on and acc_cap > 1:
-                    acc_cap = 1       # ритм = одно новое касание в рабочий день
+                    # ритм = 1–2 новых касания в рабочий день (хаотично, по хешу дня)
+                    acc_cap = min(acc_cap, _rhythm_load(aid, acc.get("floods")))
             # Бонус за чистый день (см. CLEAN_DAY_BONUS): норма выбрана, PeerFlood
             # сегодня не было, с прошлого письма прошло BONUS_GAP_HOURS — ещё одно.
             if (not test and not recovering and not trickle and not rest_day

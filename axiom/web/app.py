@@ -9274,7 +9274,10 @@ def contact_send(contact_id: int, payload: dict = Body(...)) -> JSONResponse:
     продолжает с того же места, не начиная заново.
 
     Шлём через соединение слушателя (listener.send_via_listener), а не своим клиентом:
-    вторая сессия тем же ключом с другого IP сжигает аккаунт (см. session_check)."""
+    вторая сессия тем же ключом с другого IP сжигает аккаунт (см. session_check).
+
+    voice_id (необязательно) — заготовка кампании этого контакта: уходит голосовым
+    сразу после текста и отмечается в voice_sent, чтобы агент не повторил её."""
     text = (payload.get("text") or "").strip()
     if not text:
         return JSONResponse({"error": "пустое сообщение"}, status_code=400)
@@ -9300,6 +9303,26 @@ def contact_send(contact_id: int, payload: dict = Body(...)) -> JSONResponse:
         return JSONResponse({"error": "у контакта нет tg_user_id — Telegram не пробит, "
                                       "отправлять некуда"}, status_code=400)
 
+    voice, voice_path = None, None
+    if payload.get("voice_id"):
+        from channels import voice_notes
+        with database.get_conn() as conn:
+            voice = conn.execute(
+                "SELECT v.* FROM campaign_voices v JOIN campaign_contacts cc "
+                "ON cc.campaign_id=v.campaign_id WHERE v.id=? AND cc.contact_id=?",
+                (int(payload["voice_id"]), contact_id)).fetchone()
+            already = conn.execute(
+                "SELECT 1 FROM voice_sent WHERE contact_id=? AND voice_id=?",
+                (contact_id, int(payload["voice_id"]))).fetchone()
+        voice_path = voice_notes.path_of(voice["file"]) if voice else None
+        if not voice_path:
+            return JSONResponse({"error": "такого голосового нет в кампании контакта"},
+                                status_code=404)
+        if already:
+            return JSONResponse({"error": "это голосовое человеку уже отправляли"},
+                                status_code=409)
+        voice = dict(voice)
+
     from channels import listener
     sent = listener.send_via_listener(int(acc_id), int(d["tg_user_id"]), [text])
     if not sent:
@@ -9313,6 +9336,17 @@ def contact_send(contact_id: int, payload: dict = Body(...)) -> JSONResponse:
         conn.execute("UPDATE contacts SET owner_contacted_at=datetime('now') "
                      "WHERE id=? AND lead_since IS NOT NULL AND owner_contacted_at IS NULL",
                      (contact_id,))
+    if voice:
+        vid = listener.send_voice_via_listener(int(acc_id), int(d["tg_user_id"]), voice_path,
+                                               voice.get("duration") or 0)
+        if not vid:
+            return JSONResponse({"error": "текст ушёл, а голосовое нет — смотри логи слушателя"},
+                                status_code=502)
+        note = f"[голосовое «{voice.get('name')}»: {voice.get('transcript') or ''}]"
+        with database.get_conn() as conn:
+            database.add_message(conn, contact_id, "out", note, intent=None,
+                                 account_id=int(acc_id), tg_msg_ids=[vid])
+            voice_notes.mark_sent(conn, contact_id, voice["id"])
     return JSONResponse({"ok": True, "account_id": int(acc_id)})
 
 

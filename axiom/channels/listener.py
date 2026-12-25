@@ -1267,6 +1267,41 @@ def send_via_listener(acc_id: int, tg_user_id: int, parts: list[str], timeout: f
         return None
 
 
+def send_voice_via_listener(acc_id: int, tg_user_id: int, path, duration: int = 0,
+                            timeout: float = 180.0) -> int | None:
+    """Отправить голосовое (родным voice) соединением слушателя. id сообщения или None.
+
+    Свой клиент не заводим по той же причине, что и в send_via_listener.
+    """
+    loop = _LOOP
+    client = CLIENTS.get(acc_id)
+    if loop is None or client is None:
+        _log(f"[sched] аккаунт #{acc_id} не подключён слушателем — голосовое не отправляю")
+        return None
+    from channels import voice_notes
+    from channels.telegram import input_peer
+
+    async def _go():
+        try:
+            peer = await input_peer(client, tg_user_id)
+        except ValueError:
+            with database.get_conn() as conn:
+                row = conn.execute(
+                    "SELECT username FROM contacts WHERE tg_user_id=? "
+                    "AND COALESCE(username,'')<>'' LIMIT 1", (str(tg_user_id),)).fetchone()
+            if not row:
+                raise
+            peer = await client.get_input_entity(row["username"].lstrip("@"))
+        return await voice_notes.send_voice(client, peer, path, duration)
+
+    fut = asyncio.run_coroutine_threadsafe(_go(), loop)
+    try:
+        return fut.result(timeout=timeout)
+    except Exception as e:  # noqa: BLE001 — сеть/флуд: пусть решает вызывающий
+        _log(f"[sched] голосовое не отправилось аккаунтом #{acc_id}: {e}")
+        return None
+
+
 def send_file_via_listener(acc_id: int, tg_user_id: int, path: str,
                            timeout: float = 300.0) -> bool:
     """Отправить ФАЙЛ аккаунтом, который уже подключён слушателем.

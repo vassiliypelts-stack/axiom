@@ -26,8 +26,31 @@ from db import database
 # Узбекский: «Sizga xushxabarimiz bor! Hozirda hisobingizda hech qanday cheklov yoʻq» —
 # 20.10.2026 два чистых аккаунта ушли в «limited», потому что маркеров не было.
 _OK_MARKERS = ("no limits", "good news", "свободен", "нет ограничен", "ваш аккаунт свободен",
-               "xushxabar", "hech qanday cheklov")
+               "xushxabar", "hech qanday cheklov",
+               # испанский и индонезийский: 25.12.2026 три чистых номера (+56, +62) ушли в «limited»
+               "buenas noticias", "no existen limitaciones", "kabar baik", "akun anda tidak dibatasi")
+# Маркеры настоящего ограничения. Незнакомый текст ограничением НЕ считаем: это «unknown»
+# с событием в колокольчик, где виден сам ответ, — по нему дописывают маркеры языка.
+_LIMIT_MARKERS = ("limited", "limitations", "afraid", "unfortunately", "ограничен", "сожалени",
+                  "limitad", "limitaciones", "lamentablemente", "dibatasi", "sayangnya",
+                  "cheklan", "cheklov", "afsuski")
 _BAN_MARKERS = ("banned", "deleted", "заблокирован", "удал")
+
+
+def classify(text: str) -> tuple[str, str]:
+    """Вердикт по тексту ответа @SpamBot: (status, текст)."""
+    low = text.lower()
+    if any(m in low for m in _OK_MARKERS):
+        return "ok", text[:300]
+    if any(m in low for m in _BAN_MARKERS):
+        return "banned", text[:300]
+    if not text:
+        return "unknown", "пустой ответ"
+    if any(m in low for m in _LIMIT_MARKERS):
+        # Ограничение отдаём целиком: срок («limited until …») стоит в середине ответа,
+        # и по обрезку не понять, снимется блок сам или он бессрочный.
+        return "limited", text[:1500]
+    return "unknown", f"ответ не распознан: {text[:1500]}"
 
 
 async def _check(client) -> tuple[str, str]:
@@ -39,19 +62,10 @@ async def _check(client) -> tuple[str, str]:
         text = (msgs[0].message if msgs else "") or ""
     except Exception as e:  # noqa: BLE001
         return "banned", f"ошибка обращения к @SpamBot: {e}"
-    low = text.lower()
-    if any(m in low for m in _OK_MARKERS):
-        return "ok", text[:300]
-    if any(m in low for m in _BAN_MARKERS):
-        return "banned", text[:300]
-    if not text:
-        return "unknown", "пустой ответ"
-    # Ограничение отдаём целиком: срок («limited until …») стоит в середине ответа,
-    # и по обрезку не понять, снимется блок сам или он бессрочный.
-    return "limited", text[:1500]
+    return classify(text)
 
 
-def _save(acc_id: int, status: str) -> None:
+def _save(acc_id: int, status: str, text: str = "") -> None:
     with database.get_conn() as conn:
         prev = conn.execute("SELECT spam_status, label, phone FROM accounts WHERE id=?", (acc_id,)).fetchone()
         conn.execute(
@@ -66,6 +80,10 @@ def _save(acc_id: int, status: str) -> None:
             ttl = "⛔ Аккаунт забанен" if status == "banned" else "⚠️ Аккаунт ограничен"
             database.add_event(conn, "ban", f"{ttl}: {who}",
                                "проверь @SpamBot и выведи из рассылки", level="warn", account_id=acc_id)
+        elif status == "unknown" and text.startswith("ответ не распознан"):
+            who = (prev["label"] or prev["phone"] or f"#{acc_id}") if prev else f"#{acc_id}"
+            database.add_event(conn, "ban", f"❔ Ответ @SpamBot не распознан: {who}",
+                               text[:500], level="warn", account_id=acc_id)
 
 
 async def _check_account(acc: dict) -> None:
@@ -78,8 +96,8 @@ async def _check_account(acc: dict) -> None:
         await client.disconnect()
         return
     status, text = await _check(client)
-    _save(acc["id"], status)
-    shown = " ".join(text.split()) if status == "limited" else text[:80]
+    _save(acc["id"], status, text)
+    shown = " ".join(text.split()) if status in ("limited", "unknown") else text[:80]
     print(f"[#{acc['id']} {acc.get('label') or acc.get('phone')}] {status} — {shown}")
     await client.disconnect()
 
@@ -106,7 +124,7 @@ async def _check_main() -> None:
             (me.username, f"+{me.phone}" if me.phone else None),
         ).fetchone()
     if row:
-        _save(row["id"], status)
+        _save(row["id"], status, text)
         print(f"[main #{row['id']} @{me.username}] {status} — {text[:80]}")
     else:
         print(f"[main @{me.username}] {status} (нет в «Команде»)")

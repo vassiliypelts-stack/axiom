@@ -2752,6 +2752,7 @@ async function viewAgents(v){
   let accTopHidden=false;try{accTopHidden=localStorage.getItem("acc_top_hidden")==="1";}catch(e){}
   v.innerHTML=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
       <p class="sub" style="margin:0;flex:1">Твои рабочие аккаунты (пул отправителей) — «кто есть кто». С каждого бот пишет в рамках дневного лимита.</p>
+      <button id="ab-report" title="Отдельное окно: что делал каждый аккаунт за срок, его статус и динамика. Без галочек — все купленные">📊 Отчёт по активности</button>
       <button id="acc-top-toggle" title="Свернуть/развернуть панели над таблицей">${accTopHidden?"⌄ Развернуть панель":"⌃ Свернуть панель"}</button>
     </div>
     <div id="acc-top" style="${accTopHidden?"display:none":""}">
@@ -2887,7 +2888,6 @@ async function viewAgents(v){
         <button id="ab-warm">На прогрев</button>
         <button id="ab-sess-check" title="Реальный вход выбранными сессиями в Telegram (get_me) — покажет жив / сессия слетела / бан в колонке «Живость»">Проверить живость</button>
         <button id="ab-identity" title="Комплексно: своё имя + свой доверие-вызывающий ник + своя ИИ-подпись bio + фото (если загружено) + спрятать номер — сразу в Telegram">Оформить профиль</button>
-        <button id="ab-report" title="Отдельное окно: что делал каждый аккаунт за срок, его статус и динамика. Без галочек — все купленные">📊 Отчёт по активности</button>
         <button id="ab-more" aria-expanded="false">⋯ Ещё действия</button>
         <button id="ab-unprotect" title="Снять запрет на парсинг/рассылку с выбранных аккаунтов. Заодно переводит назначение «🏠 Родной» → «🪖 Боевой»: именно роль держит защиту включённой, поэтому снять её одним флагом было невозможно">🔓 Снять защиту (разрешить парсинг)</button>
         <span class="hint" id="ab-msg"></span>

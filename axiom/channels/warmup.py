@@ -766,6 +766,17 @@ async def _knock(client, acc: dict) -> int:
     return 0
 
 
+def _log_online_time(acc_id: int, since: float | None, src: str) -> None:
+    """Сколько секунд аккаунт провёл в сети за этот заход — для отчёта по активности."""
+    if since is None:
+        return
+    try:
+        with database.get_conn() as conn:
+            database.log_activity(conn, acc_id, "online_sec", int(time.monotonic() - since), src=src)
+    except Exception as e:  # noqa: BLE001 — статистика не должна ронять прогрев
+        print(f"  [#{acc_id}] время в сети не записано: {e}")
+
+
 async def _warm_one(acc, anchors, peers, ca_mix: bool = False, knock: bool = False) -> None:
     """Обёртка: гарантирует, что клиент закроется, чем бы ни кончилась ступень.
 
@@ -783,6 +794,7 @@ async def _warm_one(acc, anchors, peers, ca_mix: bool = False, knock: bool = Fal
             await client.disconnect()
         except Exception:  # noqa: BLE001
             pass
+        _log_online_time(acc["id"], getattr(client, "_axiom_online_at", None), "warmup")
 
 
 async def _warm_one_body(client, acc, anchors, peers, ca_mix: bool = False,
@@ -819,6 +831,7 @@ async def _warm_one_body(client, acc, anchors, peers, ca_mix: bool = False,
 
     # 1) заходим в онлайн (живой пользователь открыл приложение)
     await _go_online(client)
+    client._axiom_online_at = time.monotonic()
     audit("зашёл в Telegram онлайн", "online")
     await asyncio.sleep(random.uniform(2, 6))
 
@@ -1000,9 +1013,11 @@ async def _upkeep_pair(a: dict, b: dict) -> int:
     na = a.get("label") or f"#{a['id']}"
     nb = b.get("label") or f"#{b['id']}"
     sent = 0
+    since = None
     try:
         await ca.start()
         await cb.start()
+        since = time.monotonic()
         peer_b = b["username"] or b["phone"]
         peer_a = a["username"] or a["phone"]
         if not (peer_a and peer_b):
@@ -1024,6 +1039,9 @@ async def _upkeep_pair(a: dict, b: dict) -> int:
             await client.send_message(ent, text)
             sent += 1
             print(f"  {who_from} -> {who_to}: {text}")
+            with database.get_conn() as conn:
+                database.log_activity(conn, (a if from_a else b)["id"], "msg_own", 1,
+                                      f"{who_to} · {text}", src="chatter")
     except FloodWaitError as e:
         print(f"  [floodwait] {e.seconds}с — пару пропускаю")
     except Exception as e:  # noqa: BLE001
@@ -1034,6 +1052,8 @@ async def _upkeep_pair(a: dict, b: dict) -> int:
                 await c.disconnect()
             except Exception:  # noqa: BLE001
                 pass
+        for acc in (a, b):
+            _log_online_time(acc["id"], since, "chatter")
     return sent
 
 
@@ -1088,6 +1108,7 @@ async def _upkeep_passive(acc: dict) -> bool:
     client = build_client(StringSession(acc["tg_session"]), acc["proxy"],
                           acc.get("api_id"), acc.get("api_hash"))
     who = acc.get("label") or f"#{acc['id']}"
+    since = None
     try:
         # НЕ client.start(): на слетевшей сессии он спрашивает номер в консоли
         # («Please enter your phone… EOF»). connect + проверка авторизации.
@@ -1099,6 +1120,7 @@ async def _upkeep_passive(acc: dict) -> bool:
                              "session_reason='upkeep: не авторизован' WHERE id=?", (acc["id"],))
             return False
         await _go_online(client)
+        since = time.monotonic()
         # Исследование не заканчивается вместе с 14-й ступенью прогрева: аккаунт
         # остаётся в уже взятых группах и дальше спокойно пополняет свою долю
         # каталога. run_one сам держит дневную квоту, поэтому частый upkeep не
@@ -1128,6 +1150,7 @@ async def _upkeep_passive(acc: dict) -> bool:
             await client.disconnect()
         except Exception:  # noqa: BLE001
             pass
+        _log_online_time(acc["id"], since, "upkeep")
 
 
 async def run_upkeep(only_id: int | None = None) -> None:

@@ -10765,12 +10765,15 @@ _ACTIVITY_KINDS = [
     ("join_chat", "Вступил в группы", "join"),
     ("research", "Исследовал группы", "presence"),
     ("online", "Заходы в онлайн", "presence"),
+    ("online_sec", "Время в сети, сек", "presence"),   # только в отчёте по аккаунтам (all=1)
     ("read", "Прочитал чатов", "presence"),
     ("react", "Реакции в ленте", "react"),
     ("boost_react", "Реакции в своих каналах", "react"),
     ("story_view", "Сторис просмотрено", "story"),
     ("story_like", "Сторис лайкнуто", "story"),
+    ("contact_add", "Записал в книжку", "story"),
     ("boost_comment", "Комментарии в каналах", "talk"),
+    ("msg_group", "Сообщения в группах", "talk"),
     ("msg_own", "Переписка между своими", "talk"),
     ("knock", "Тихий стук в базу", "talk"),
     ("msg_out", "Сообщения людям", "talk"),
@@ -10785,14 +10788,25 @@ _ACTIVITY_GROUPS = [
 ]
 # Действия прогрева лежат в account_activity; остальное — в своих таблицах, где
 # оно и так записано поштучно. Дни считаем по Москве: в ней живёт владелец.
-_ACTIVITY_SQL = """
+#
+# «Свой» собеседник — контакт с номером или ником одного из наших аккаунтов: это
+# переписка между своими, а не сообщение человеку. Его ответы ответами не считаем.
+_OWN_CONTACTS = """(SELECT id FROM contacts
+  WHERE ltrim(phone,'+') IN (SELECT ltrim(phone,'+') FROM accounts WHERE COALESCE(phone,'')<>'')
+     OR lower(ltrim(username,'@')) IN (SELECT lower(ltrim(username,'@')) FROM accounts WHERE COALESCE(username,'')<>''))"""
+_ACTIVITY_SQL = f"""
 SELECT date(ts,'+3 hours') d, account_id, kind, n FROM account_activity WHERE ts >= :t0
 UNION ALL
 SELECT date(done_at,'+3 hours'), account_id, 'boost_'||kind, 1 FROM boost_actions
  WHERE status='done' AND done_at >= :t0
 UNION ALL
-SELECT date(ts,'+3 hours'), account_id, CASE direction WHEN 'out' THEN 'msg_out' ELSE 'msg_in' END, 1
+SELECT date(ts,'+3 hours'), account_id,
+       CASE WHEN direction<>'out' THEN 'msg_in' WHEN contact_id IN {_OWN_CONTACTS} THEN 'msg_own' ELSE 'msg_out' END, 1
   FROM messages WHERE account_id IS NOT NULL AND ts >= :t0
+   AND (direction='out' OR contact_id IS NULL OR contact_id NOT IN {_OWN_CONTACTS})
+UNION ALL
+SELECT date(first_seen_at,'+3 hours'), account_id, 'contact_add', 1 FROM account_story_contacts
+ WHERE last_action='contact_added' AND first_seen_at >= :t0
 UNION ALL
 SELECT date(joined_at,'+3 hours'), account_id, 'join_chat', 1 FROM account_chats WHERE joined_at >= :t0
 UNION ALL
@@ -10810,9 +10824,12 @@ def _activity_window(days: int) -> tuple[str, str, str]:
 
 
 @app.get("/api/activity/report")
-def activity_report(days: int = 7) -> JSONResponse:
+def activity_report(days: int = 7, all: int = 0) -> JSONResponse:  # noqa: A002
     """Сводка действий команды: по дням, аккаунтам и видам действий за период и
-    такой же период до него (для сравнения «стало больше/меньше»). Read-only."""
+    такой же период до него (для сравнения «стало больше/меньше»). Read-only.
+
+    all=1 — для окна «Отчёт по активности» в «Аккаунтах»: вместе с мёртвыми без
+    действий (по купленной партии видно, кто сгорел) и со временем в сети."""
     days = max(1, min(int(days or 7), 90))
     t0, prev, start = _activity_window(days)
     database.init_db()
@@ -10821,13 +10838,17 @@ def activity_report(days: int = 7) -> JSONResponse:
             f"SELECT d, account_id, kind, SUM(n) n FROM ({_ACTIVITY_SQL}) "
             "WHERE d >= :d0 AND account_id IS NOT NULL GROUP BY d, account_id, kind ORDER BY d",
             {"t0": t0, "d0": prev}).fetchall()
+        if not all:
+            rows = [r for r in rows if r["kind"] != "online_sec"]
         active_ids = {r["account_id"] for r in rows}
         accs = conn.execute(
             "SELECT id, label, tg_name, phone, username, status, spam_status, "
             "COALESCE(acc_role,'') acc_role, COALESCE(protected,0) protected, warm_stage, "
             "session_state, session_alive, proxy_alive, country, frozen_at, appeal_at, appeal_status, appeal_link, "
             "CASE WHEN COALESCE(tg_2fa,'')<>'' THEN 1 ELSE 0 END has_2fa, "
-            "CAST(julianday('now') - julianday(COALESCE(bought_at, created_at)) AS INTEGER) days_alive "
+            "CAST(julianday('now') - julianday(COALESCE(bought_at, created_at)) AS INTEGER) days_alive, "
+            "date(COALESCE(bought_at, created_at)) bought_on, session_reason, "
+            "CASE WHEN bought_at IS NOT NULL THEN 1 ELSE 0 END bought "
             "FROM accounts ORDER BY id").fetchall()
         last = {r["a"]: r["ts"] for r in conn.execute(
             "SELECT a, MAX(ts) ts FROM ("
@@ -10846,14 +10867,15 @@ def activity_report(days: int = 7) -> JSONResponse:
     accounts = []
     for a in accs:
         d = dict(a)
-        if d["status"] == "archived" and d["id"] not in active_ids:
+        if not all and d["status"] == "archived" and d["id"] not in active_ids:
             continue                       # мёртвые без действий в окне только шумят
         d["last_ts"] = last.get(d["id"])
         d.update(extra.get(d["id"], {}))
         accounts.append(d)
     return JSONResponse({
         "days": days, "start": start, "prev_start": prev,
-        "kinds": [{"key": k, "label": lb, "group": g} for k, lb, g in _ACTIVITY_KINDS],
+        "kinds": [{"key": k, "label": lb, "group": g} for k, lb, g in _ACTIVITY_KINDS
+                  if all or k != "online_sec"],
         "groups": [{"key": k, "label": lb} for k, lb in _ACTIVITY_GROUPS],
         "accounts": accounts,
         "daily": [[r["d"], r["account_id"], r["kind"], r["n"]] for r in rows],
@@ -10876,15 +10898,20 @@ def activity_feed(ids: str = "", days: int = 7, kind: str = "", limit: int = 200
         where.append("kind = ?")
         params.append(kind)
     sql = f"""SELECT * FROM (
-      SELECT ts, date(ts,'+3 hours') d, account_id, kind, n, detail FROM account_activity
+      SELECT ts, date(ts,'+3 hours') d, account_id, kind, n, detail FROM account_activity WHERE kind<>'online_sec'
       UNION ALL
       SELECT done_at, date(done_at,'+3 hours'), account_id, 'boost_'||kind, 1,
              '@'||channel||' · '||COALESCE(payload,'') FROM boost_actions WHERE status='done'
       UNION ALL
       SELECT m.ts, date(m.ts,'+3 hours'), m.account_id,
-             CASE m.direction WHEN 'out' THEN 'msg_out' ELSE 'msg_in' END, 1,
+             CASE WHEN m.direction<>'out' THEN 'msg_in'
+                  WHEN m.contact_id IN {_OWN_CONTACTS} THEN 'msg_own' ELSE 'msg_out' END, 1,
              COALESCE(c.name, c.username, '') || ' · ' || substr(m.text, 1, 160)
         FROM messages m LEFT JOIN contacts c ON c.id = m.contact_id WHERE m.account_id IS NOT NULL
+         AND (m.direction='out' OR m.contact_id IS NULL OR m.contact_id NOT IN {_OWN_CONTACTS})
+      UNION ALL
+      SELECT first_seen_at, date(first_seen_at,'+3 hours'), account_id, 'contact_add', 1, COALESCE(name, username)
+        FROM account_story_contacts WHERE last_action='contact_added'
       UNION ALL
       SELECT ac.joined_at, date(ac.joined_at,'+3 hours'), ac.account_id, 'join_chat', 1,
              COALESCE(ch.title, ch.username, '#'||ac.chat_id)

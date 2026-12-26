@@ -378,6 +378,7 @@ def post_one(cid: int, force: bool = False) -> str:
                      (time.time(), gap, cid))
         try:
             database.add_event(conn, "group_post", f"📣 Пост в «{t['title']}» опубликован (кампания «{c['name']}»)")
+            database.log_activity(conn, acc, "msg_group", 1, t["title"], src="group_post")
         except Exception:  # noqa: BLE001
             pass
     _log(f"#{cid} → {t['title']}: опубликовано, msg {mid}")

@@ -2887,6 +2887,7 @@ async function viewAgents(v){
         <button id="ab-warm">На прогрев</button>
         <button id="ab-sess-check" title="Реальный вход выбранными сессиями в Telegram (get_me) — покажет жив / сессия слетела / бан в колонке «Живость»">Проверить живость</button>
         <button id="ab-identity" title="Комплексно: своё имя + свой доверие-вызывающий ник + своя ИИ-подпись bio + фото (если загружено) + спрятать номер — сразу в Telegram">Оформить профиль</button>
+        <button id="ab-report" title="Отдельное окно: что делал каждый аккаунт за срок, его статус и динамика. Без галочек — все купленные">📊 Отчёт по активности</button>
         <button id="ab-more" aria-expanded="false">⋯ Ещё действия</button>
         <button id="ab-unprotect" title="Снять запрет на парсинг/рассылку с выбранных аккаунтов. Заодно переводит назначение «🏠 Родной» → «🪖 Боевой»: именно роль держит защиту включённой, поэтому снять её одним флагом было невозможно">🔓 Снять защиту (разрешить парсинг)</button>
         <span class="hint" id="ab-msg"></span>
@@ -3506,6 +3507,7 @@ async function viewAgents(v){
   };
   // Регистрация нового номера НЕ требует выделенных строк — создаёт новые аккаунты.
   $("#ab-sms-reg").onclick=()=>showSmsRegisterDialog();
+  $("#ab-report").onclick=()=>showAccReport([...selAcc]);
   $("#ab-protect").onclick=()=>{if(!selAcc.size){$("#ab-msg").textContent="ничего не выбрано";return;}showProtectDialog([...selAcc],bulk);};
   $("#ab-spare").onclick=async()=>{
     if(!selAcc.size){$("#ab-msg").textContent="ничего не выбрано";return;}
@@ -12675,6 +12677,138 @@ function actColumns(el,days,series,opts={}){
       tip.style.left=Math.min(Math.max(0,bx+12),W-tip.offsetWidth-4)+"px";tip.style.top="6px";};
     r.onmouseleave=()=>{tip.hidden=true;};
   });
+}
+// ── Отчёт по активности аккаунтов: отдельное окно ──────────────────────────
+// Один запрос за 180 дней, дальше все фильтры считаются на месте.
+const AR_ST={alive:["🟢 жив, боевой","green"],warm:["🟡 жив, прогрев","green"],pause:["⏸ пауза","muted"],spam:["🚫 спамблок","red"],
+  frozen:["❄️ заморожен","blue"],noconn:["🔌 нет связи","muted"],revoked:["⚠️ сессия слетела","red"],banned:["⛔ заблокирован","red"],
+  dead:["⚰️ в архиве, мёртв","faint"],unk:["❔ не проверен","muted"]};
+function arStatus(a){
+  if(a.status==="banned"||a.session_state==="banned")return"banned";
+  if(a.status==="archived")return"dead";
+  if(a.session_state==="revoked")return"revoked";
+  if(a.frozen_at)return"frozen";
+  if(a.spam_status==="limited")return"spam";
+  if(a.session_state==="noconn")return"noconn";
+  if(a.session_alive===0)return"revoked";
+  if(a.status==="paused")return"pause";
+  if(a.session_alive==null)return"unk";
+  return a.status==="warming"?"warm":"alive";
+}
+const AR_COLS=[["online","Заходы","сколько раз зашёл в сеть по прогреву"],["online_sec","В сети","сколько времени был в сети: заходы прогрева и переписка между своими"],
+  ["story_view","Сторис посмотрел",""],["story_like","Сторис лайкнул",""],
+  ["contact_add","Записал в книжку","сколько людей добавил в контакты"],["msg_own","Написал своим","сообщения нашим же аккаунтам, прогрев"],
+  ["msg_out","Написал посторонним","сообщения людям, которые не наши аккаунты"],["msg_in","Ему ответили","входящие от посторонних"],
+  ["react","Реакции на посты","каналы и группы вместе"],["boost_react","Реакции в своих каналах",""],["boost_comment","Комментарии",""],
+  ["msg_group","Написал в группах",""],["join","Вступил","каналы и группы"],["read","Прочитал чатов",""]];
+const AR_SUM=["story_like","contact_add","msg_own","msg_out","react","boost_react","boost_comment","msg_group","join"];
+async function showAccReport(ids){
+  const old=$("#ar-modal");if(old)old.remove();
+  const m=document.createElement("div");m.id="ar-modal";
+  m.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9999";
+  m.innerHTML=`<style>
+#ar-modal .ar-box{background:var(--bg);border-radius:12px;padding:18px;width:96vw;height:92vh;overflow:auto;box-sizing:border-box;font-size:13px}
+#ar-modal .ar-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
+#ar-modal .ar-row>span:first-child{color:var(--muted);min-width:92px}
+#ar-modal .ar-row button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+#ar-modal .ar-wrap{overflow:auto;max-height:56vh;border:1px solid var(--border);border-radius:8px}
+#ar-modal table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px}
+#ar-modal th,#ar-modal td{padding:6px 9px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#ar-modal th{position:sticky;top:0;background:var(--panel2);z-index:2;white-space:normal;min-width:62px;vertical-align:bottom;font-weight:600}
+#ar-modal th[data-s]{cursor:pointer}
+#ar-modal th.l,#ar-modal td.l{text-align:left}
+#ar-modal td:first-child,#ar-modal th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
+#ar-modal th:first-child{z-index:3;background:var(--panel2)}
+#ar-modal tr.sum td{font-weight:700;background:var(--panel2);position:sticky;bottom:0;z-index:1}
+#ar-modal tr[data-a]{cursor:pointer}#ar-modal tr[data-a]:hover td{background:var(--row-hov)}#ar-modal tr.pick td{background:var(--accent-soft)}
+#ar-modal .z{color:var(--faint)}#ar-modal .up{color:var(--green);font-size:11px}#ar-modal .dn{color:var(--red);font-size:11px}
+#ar-modal .ar-bars{display:flex;align-items:flex-end;gap:4px;height:120px;margin:10px 0 4px}
+#ar-modal .ar-bars>div{flex:1;max-width:60px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:11px;color:var(--muted)}
+#ar-modal .ar-bars i{display:block;width:100%;background:var(--accent);border-radius:4px 4px 0 0}
+#ar-modal .ar-bars .cur i{opacity:.5}
+</style><div class="ar-box" role="dialog" aria-label="Отчёт по активности аккаунтов"><div style="display:flex;justify-content:space-between;align-items:center">
+<b style="font-size:17px">📊 Отчёт по активности аккаунтов</b><button id="ar-x">Закрыть</button></div><div id="ar-body"><p class="hint">Собираю данные…</p></div></div>`;
+  document.body.appendChild(m);
+  const onKey=e=>{if(e.key==="Escape")close();};
+  const close=()=>{m.remove();document.removeEventListener("keydown",onKey);};
+  document.addEventListener("keydown",onKey);
+  $("#ar-x").onclick=close;m.onclick=e=>{if(e.target===m)close();};
+  const body=$("#ar-body");let R;
+  try{R=await api("/api/activity/report?days=90&all=1");}catch(e){body.innerHTML=`<p class="hint">Не удалось загрузить: ${esc(e.message||e)}</p>`;return;}
+  if(!R||!R.accounts){body.innerHTML=`<p class="hint">Не удалось загрузить отчёт</p>`;return;}
+  if(!m.isConnected)return;
+  // дни — строки ГГГГ-ММ-ДД, считаем в UTC, чтобы часовой пояс браузера не сдвигал дату
+  const add=(d,n)=>{const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
+  const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/864e5);
+  const dm=d=>d.slice(8,10)+"."+d.slice(5,7);
+  const today=add(R.start,89),first=R.prev_start;
+  const byAcc={};
+  for(const [d,id,k0,n] of R.daily){const k=(k0==="join_channel"||k0==="join_chat")?"join":k0;(byAcc[id]=byAcc[id]||[]).push([d,k,n]);}
+  const accs=R.accounts.map(a=>({...a,st:arStatus(a),bd:(a.bought_on||"").slice(0,10)}));
+  const sel=new Set((ids||[]).map(Number));
+  const S={batch:sel.size?"sel":"all",from:"",to:"",st:"",days:7,gran:"d",metric:"_sum",sort:"_sum",dir:-1,pick:null};
+  // сумма действий набора аккаунтов за отрезок дней включительно
+  const agg=(list,f,t)=>{const o={};const act=new Set();for(const a of list)for(const [d,k,n] of byAcc[a.id]||[])if(d>=f&&d<=t){o[k]=(o[k]||0)+n;act.add(d);}
+    o._sum=AR_SUM.reduce((s,k)=>s+(o[k]||0),0);o._days=act.size;return o;};
+  const dur=s=>{const mn=Math.round(s/60);return mn<1?"<1 мин":mn<60?mn+" мин":Math.floor(mn/60)+" ч "+String(mn%60).padStart(2,"0")+" м";};
+  const val=(k,n)=>!n?'<span class="z">—</span>':k==="online_sec"?dur(n):n.toLocaleString("ru-RU");
+  const dlt=(k,n,p)=>{const x=(n||0)-(p||0);if(!x)return"";return` <span class="${x>0?"up":"dn"}">${x>0?"+":"−"}${k==="online_sec"?dur(Math.abs(x)):Math.abs(x).toLocaleString("ru-RU")}</span>`;};
+  const inBatch=a=>S.batch==="sel"?sel.has(a.id):!a.bought||!a.bd&&S.batch!=="all"?false:S.batch==="all"?true:
+    S.batch==="range"?(!S.from||a.bd>=S.from)&&(!S.to||a.bd<=S.to):S.batch[0]==="w"?a.bd>add(today,-S.batch.slice(1)):a.bd===S.batch;
+  const btn=(g,v,t)=>`<button data-g="${g}" data-v="${v}" class="${String(S[g])===String(v)?"on":""}">${t}</button>`;
+  // отрезки для динамики: неделя с понедельника, месяц календарный
+  const periods=()=>{const out=[];let end=today;const max={d:14,w:12,m:6}[S.gran];
+    while(out.length<max){let s=end;
+      if(S.gran==="w")s=add(end,-((new Date(end+"T00:00:00Z").getUTCDay()+6)%7));
+      if(S.gran==="m")s=end.slice(0,8)+"01";
+      if(s<first)break;
+      out.push({s,e:end,name:S.gran==="d"?dm(s):S.gran==="w"?dm(s)+"–"+dm(end):new Date(s+"T00:00:00Z").toLocaleDateString("ru-RU",{month:"long",year:"numeric",timeZone:"UTC"})});
+      end=add(s,-1);}
+    return out;};
+  function draw(){
+    const sc=$("#ar-t"),st0=sc?[sc.scrollLeft,sc.scrollTop]:null,bs=body.parentNode.scrollTop;
+    const batches={};accs.forEach(a=>{if(a.bought&&a.bd)batches[a.bd]=(batches[a.bd]||0)+1;});
+    const pool=accs.filter(inBatch),cnt={};pool.forEach(a=>cnt[a.st]=(cnt[a.st]||0)+1);
+    if(S.st&&!cnt[S.st])S.st="";
+    const list=pool.filter(a=>!S.st||a.st===S.st);
+    const f=add(today,1-S.days),pf=add(f,-S.days),pt=add(f,-1);
+    const rows=list.map(a=>({a,n:agg([a],f,today),p:agg([a],pf,pt)}));
+    const sv=r=>S.sort==="name"?actName(r.a).toLowerCase():S.sort==="bd"?r.a.bd:S.sort==="st"?r.a.st:S.sort==="last"?(r.a.last_ts||""):(r.n[S.sort]||0);
+    rows.sort((x,y)=>{const a=sv(x),b=sv(y);return(a<b?-1:a>b?1:0)*S.dir;});
+    if(S.pick&&!list.some(a=>a.id===S.pick))S.pick=null;
+    const tot=agg(list,f,today),ptot=agg(list,pf,pt),idle=rows.filter(r=>!r.n._sum&&!r.n.online).length;
+    const h=(k,t,tip,l)=>`<th data-s="${k}" class="${l?"l":""}" title="${esc(tip||"")}">${t}${S.sort===k?(S.dir<0?" ↓":" ↑"):""}</th>`;
+    const dynList=S.pick?list.filter(a=>a.id===S.pick):list;
+    const P=periods().map(p=>({...p,v:agg(dynList,p.s,p.e)}));
+    const mets=[["_sum","Всего действий"],...AR_COLS];
+    // текущая неделя/месяц ещё не кончились: сравниваем с тем же числом дней прошлого отрезка
+    const prevOf=i=>{const q=P[i+1];if(!q)return null;if(i>0||S.gran==="d")return q.v;const e=add(q.s,diff(P[0].s,P[0].e));return agg(dynList,q.s,e<q.e?e:q.e);};
+    const mx=Math.max(1,...P.map(p=>p.v[S.metric]||0));
+    body.innerHTML=`<div class="ar-row"><span>Какие</span>${sel.size?btn("batch","sel","Отмеченные ("+sel.size+")"):""}${btn("batch","all","Все купленные")}${btn("batch","w7","Куплены за 7 дней")}${btn("batch","w30","за 30 дней")}
+      <span class="hint">или с</span><input type="date" id="ar-f" value="${S.from}"><span class="hint">по</span><input type="date" id="ar-to" value="${S.to}"></div>
+    <div class="ar-row"><span>День покупки</span>${Object.keys(batches).sort().reverse().map(d=>btn("batch",d,`${dm(d)} · ${batches[d]}`)).join("")}</div>
+    <div class="ar-row"><span>Статус сейчас</span>${btn("st","","Любой · "+pool.length)}${Object.keys(AR_ST).filter(k=>cnt[k]).map(k=>btn("st",k,AR_ST[k][0]+" · "+cnt[k])).join("")}</div>
+    <div class="ar-row"><span>Действия за</span>${btn("days",1,"Сегодня")}${btn("days",7,"7 дней")}${btn("days",30,"30 дней")}${btn("days",90,"90 дней")}
+      <span class="hint">${dm(f)}–${dm(today)}, рядом изменение к ${S.days===1?"вчера":"предыдущим "+S.days+" дням"}. Без единого захода и действия: ${idle} из ${list.length}</span></div>
+    ${list.length?`<div class="ar-wrap" id="ar-t"><table><thead><tr>${h("name","Аккаунт","",1)}${h("st","Статус","",1)}${h("bd","Куплен","",1)}${h("_sum","Всего действий","лайки, реакции, сообщения, комментарии, вступления и записи в книжку")}${h("_days","Дней активен","")}${AR_COLS.map(c=>h(c[0],c[1],c[2])).join("")}${h("last","Последнее действие","")}</tr></thead><tbody>
+      ${rows.map(({a,n,p})=>`<tr data-a="${a.id}" class="${S.pick===a.id?"pick":""}"><td class="l"><b>${esc(actName(a))}</b> <span class="hint">#${a.id}</span></td><td class="l" style="color:var(--${AR_ST[a.st][1]})" title="${esc(a.session_reason||"")}">${AR_ST[a.st][0]}</td><td class="l">${a.bd?dm(a.bd):"—"}</td><td><b>${val("_sum",n._sum)}</b>${dlt("_sum",n._sum,p._sum)}</td><td>${n._days||'<span class="z">—</span>'}</td>${AR_COLS.map(([k])=>`<td>${val(k,n[k])}${dlt(k,n[k],p[k])}</td>`).join("")}<td>${a.last_ts?esc(fmt(a.last_ts)):"—"}</td></tr>`).join("")}
+      <tr class="sum"><td class="l">Итого: ${list.length}</td><td></td><td></td><td>${val("_sum",tot._sum)}${dlt("_sum",tot._sum,ptot._sum)}</td><td></td>${AR_COLS.map(([k])=>`<td>${val(k,tot[k])}${dlt(k,tot[k],ptot[k])}</td>`).join("")}<td></td></tr></tbody></table></div>`:`<p class="hint">Под этот выбор аккаунтов нет.</p>`}
+    <div style="margin-top:18px"><b style="font-size:15px">Динамика: ${S.pick?esc(actName(dynList[0])):"все в таблице, "+list.length}</b> ${S.pick?`<button id="ar-all">Показать всех</button>`:`<span class="hint">нажмите на строку аккаунта, чтобы увидеть только его</span>`}</div>
+    <div class="ar-row"><span>Сравнить</span>${btn("gran","d","По дням")}${btn("gran","w","По неделям")}${btn("gran","m","По месяцам")}<select id="ar-m">${mets.map(([k,t])=>`<option value="${k}" ${S.metric===k?"selected":""}>${t}</option>`).join("")}</select></div>
+    <div class="ar-bars">${P.slice().reverse().map((p,i,z)=>{const n=p.v[S.metric]||0;return`<div class="${i===z.length-1?"cur":""}" title="${esc(p.name)}">${n?(S.metric==="online_sec"?dur(n):n):""}<i style="height:${n?Math.max(2,Math.round(n/mx*80)):0}px"></i><span>${S.gran==="m"?p.s.slice(5,7)+"."+p.s.slice(2,4):dm(p.s)}</span></div>`;}).join("")}</div>
+    <div class="ar-wrap"><table><thead><tr><th class="l">Период</th>${mets.map(([,t])=>`<th>${t}</th>`).join("")}</tr></thead><tbody>${P.map((p,i)=>{const q=prevOf(i);return`<tr><td class="l">${p.name}${i?"":S.gran==="d"?" (сегодня)":" (ещё идёт)"}</td>${mets.map(([k])=>`<td>${val(k,p.v[k])}${q?dlt(k,p.v[k],q[k]):""}</td>`).join("")}</tr>`;}).join("")}</tbody></table></div>
+    <p class="hint">Рядом с числом разница с предыдущим отрезком; незаконченная неделя или месяц сравнивается с тем же числом дней прошлой. Время в сети, переписка между своими при прогреве и сообщения в группах полностью записываются с 26.12.2026, за более ранние дни там прочерк или неполное число. Дни по Москве.</p>`;
+    if(st0&&$("#ar-t")){$("#ar-t").scrollLeft=st0[0];$("#ar-t").scrollTop=st0[1];}
+    body.parentNode.scrollTop=bs;
+    body.querySelectorAll("button[data-g]").forEach(b=>b.onclick=()=>{const g=b.dataset.g;S[g]=g==="days"?+b.dataset.v:b.dataset.v;if(g==="batch"){S.from=S.to="";}draw();});
+    body.querySelectorAll("th[data-s]").forEach(t=>t.onclick=()=>{const k=t.dataset.s;if(S.sort===k)S.dir=-S.dir;else{S.sort=k;S.dir=k==="name"||k==="st"?1:-1;}draw();});
+    body.querySelectorAll("tr[data-a]").forEach(t=>t.onclick=()=>{const i=+t.dataset.a;S.pick=S.pick===i?null:i;draw();});
+    const rng=()=>{S.from=$("#ar-f").value;S.to=$("#ar-to").value;S.batch=S.from||S.to?"range":"all";draw();};
+    $("#ar-f").onchange=rng;$("#ar-to").onchange=rng;
+    $("#ar-m").onchange=e=>{S.metric=e.target.value;draw();};
+    if($("#ar-all"))$("#ar-all").onclick=()=>{S.pick=null;draw();};
+  }
+  draw();
 }
 async function viewActivity(v){
   v.innerHTML=`<style>

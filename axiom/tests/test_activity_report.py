@@ -50,9 +50,40 @@ class ActivityReportTests(unittest.TestCase):
         except PermissionError:                                   # Windows держит файл базы
             pass
 
-    def _report(self, days=7):
+    def _report(self, days=7, **kw):
         from web.app import activity_report
-        return json.loads(activity_report(days).body)
+        return json.loads(activity_report(days, **kw).body)
+
+    def test_own_accounts_are_not_strangers(self):
+        with database.get_conn() as conn:
+            cid = conn.execute("INSERT INTO contacts(name,phone) VALUES ('Альфия','1639')").lastrowid
+            for direction in ("out", "in"):
+                conn.execute("INSERT INTO messages(contact_id,direction,text,account_id) VALUES (?,?,'x',?)",
+                             (cid, direction, self.b))
+        t = self._totals(self._report())
+        self.assertEqual(t[(self.b, "msg_own")], 1)
+        self.assertEqual(t[(self.b, "msg_out")], 1)
+        self.assertEqual(t[(self.b, "msg_in")], 1)
+        from web.app import activity_feed
+        feed = json.loads(activity_feed(str(self.b), 7, "msg_own").body)["items"]
+        self.assertEqual(len(feed), 1)
+
+    def test_purchase_report_has_dead_accounts_and_online_time(self):
+        with database.get_conn() as conn:
+            dead = conn.execute("INSERT INTO accounts(label,phone,status,bought_at,session_reason) "
+                                "VALUES ('Мёртвый','+55','archived','2026-12-04 10:00:00','ключ отозван')").lastrowid
+            database.log_activity(conn, self.a, "online_sec", 95, src="upkeep")
+            database.log_activity(conn, self.a, "msg_group", 1, "Чат")
+            conn.execute("INSERT INTO account_story_contacts(account_id,tg_user_id,last_action) VALUES (?,1,'contact_added')",
+                         (self.a,))
+        plain, full = self._report(), self._report(all=1)
+        self.assertNotIn(dead, [x["id"] for x in plain["accounts"]])
+        self.assertNotIn((self.a, "online_sec"), self._totals(plain))
+        self.assertNotIn("online_sec", [k["key"] for k in plain["kinds"]])
+        row = next(x for x in full["accounts"] if x["id"] == dead)
+        self.assertEqual((row["bought_on"], row["bought"], row["session_reason"]), ("2026-12-04", 1, "ключ отозван"))
+        t = self._totals(full)
+        self.assertEqual((t[(self.a, "online_sec")], t[(self.a, "msg_group")], t[(self.a, "contact_add")]), (95, 1, 1))
 
     def _totals(self, rep):
         t = {}

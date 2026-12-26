@@ -2806,6 +2806,8 @@ async function viewAgents(v){
           <option value="warming">на прогрев</option>
           <option value="active">сразу в бой</option>
         </select>
+        <input id="ak-lot" placeholder="ссылка на лот" title="Лот на lzt.market, с которого куплена эта партия" style="max-width:190px">
+        <input id="ak-seller" placeholder="профиль продавца" title="Ссылка на профиль продавца — чтобы потом в один клик написать о замене" style="max-width:190px">
         <button class="primary" id="ak-go">Завести</button>
         <span class="hint" id="ak-msg"></span>
       </div>
@@ -2989,6 +2991,7 @@ async function viewAgents(v){
     akGo.disabled=true;akGo.textContent="завожу…";
     let sec=0;const t=setInterval(()=>{sec++;m.textContent=`подключаюсь к Telegram по каждому ключу… ${sec} с`;},1000);
     const fd=new FormData();fd.append("file",f);fd.append("status",$("#ak-status").value);
+    fd.append("lot_url",$("#ak-lot").value.trim());fd.append("seller_url",$("#ak-seller").value.trim());
     // Сервер при 500 отдаёт HTML, а не JSON, и голый .json() ронял всё сообщением
     // «Unexpected token 'I', "Internal S"… is not valid JSON» — оператору непонятно
     // ничего. Читаем как текст и показываем настоящий ответ сервера.
@@ -7689,7 +7692,7 @@ async function openAgent(id){
       <pre id="ag-appeal-log" style="${a.appeal_log?"":"display:none;"}white-space:pre-wrap;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:8px;max-height:240px;overflow:auto;font-size:12px">${esc(a.appeal_log||"")}</pre>
     </div>`:"";
   $("#dr-body").innerHTML=`
-    ${frBlock}${sbBlock}${spareBlock}
+    ${frBlock}${sbBlock}${spareBlock}${a.bought_at||a.lot_url||a.seller_url?srcCard(a):""}
     <div style="display:flex;gap:16px;align-items:center;margin-bottom:14px">
       ${ava}
       <div><button id="ag-ava-btn">📷 Загрузить фото</button><input type="file" id="ag-ava-file" accept="image/*" style="display:none">
@@ -7793,6 +7796,8 @@ async function openAgent(id){
     pf.disabled=false;pf.textContent="🔎 Найти бесплатный SOCKS5";
     log.textContent=(r.output||"(пусто)");
     const inp=$("#ag-proxy-inp");if(inp&&r.proxy)inp.value=r.proxy;};
+  const scw=$("#ag-src-write");if(scw)scw.onclick=()=>writeSeller(id);
+  const sce=$("#ag-src-edit");if(sce)sce.onclick=async()=>{if(await editSource([id],a))openAgent(id);};
   const apd=$("#ag-appeal-draft");if(apd)apd.onclick=async()=>{apd.disabled=true;apd.textContent="пишу…";
     const r=await api(`/api/account/${id}/appeal`);apd.disabled=false;apd.textContent="✍️ Подготовить текст";
     if(r.text)$("#ag-appeal-text").value=r.text; else alert(r.error||"не вышло");};
@@ -12720,6 +12725,48 @@ function actColumns(el,days,series,opts={}){
 }
 // ── Отчёт по активности аккаунтов: отдельное окно ──────────────────────────
 // Один запрос за 180 дней, дальше все фильтры считаются на месте.
+// ===== Где куплен аккаунт: лот, продавец, сообщение о замене =====
+const srcLink=(u,t)=>/^https:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`:"";
+const srcCard=a=>`<div class="card" style="margin-bottom:12px;padding:12px">
+      <b>🛒 Где куплен</b>
+      <div style="margin:6px 0 8px;line-height:1.6">Лот: ${srcLink(a.lot_url,a.lot_url)||'<span class="hint">не указан</span>'}<br>
+        Продавец: ${srcLink(a.seller_url,a.seller_name||a.seller_url)||esc(a.seller_name||"")||'<span class="hint">не указан</span>'}</div>
+      <div class="ttoolbar" style="margin:0"><button class="primary" id="ag-src-write">✉️ Написать продавцу</button><button id="ag-src-edit">✏️ Лот и продавец</button></div>
+    </div>`;
+// Пульт открыт по http, там navigator.clipboard недоступен — копируем через поле.
+function copyText(t){const x=document.createElement("textarea");x.value=t;x.style.cssText="position:fixed;opacity:0";
+  document.body.appendChild(x);x.select();let ok=false;try{ok=document.execCommand("copy");}catch(e){}x.remove();return ok;}
+async function editSource(ids,a={}){
+  const lot=prompt("Ссылка на лот (lzt.market/…):",a.lot_url||"");if(lot===null)return false;
+  const url=prompt("Ссылка на профиль продавца:",a.seller_url||"");if(url===null)return false;
+  const name=prompt("Ник продавца:",a.seller_name||"");if(name===null)return false;
+  const r=await api("/api/accounts/source",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ids,lot_url:lot,seller_url:url,seller_name:name})});
+  if(!r.ok){alert(r.error||"не сохранилось");return false;}
+  return true;}
+async function writeSeller(id){
+  const get=()=>api(`/api/account/${id}/claim`);
+  let r=await get();if(!r.ok){alert(r.error||"не вышло");return;}
+  if(!r.seller_url&&!r.lot_url){
+    if(!confirm("У этого аккаунта не записано, у кого он куплен. Вписать лот и продавца сейчас?")||!await editSource([id],r))return;
+    r=await get();if(!r.ok)return;}
+  const url=r.seller_url||r.lot_url;
+  // Форма LZT сама подставляет текст из ?message= — вставлять руками не нужно.
+  const m=/^https:\/\/(?:[\w-]+\.)*(?:lzt\.market|lolz\.(?:team|live))\/members\/\d+/.exec(r.seller_url||"");
+  const old=$("#seller-box");if(old)old.remove();
+  const d=document.createElement("div");d.id="seller-box";
+  d.style.cssText="position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px";
+  d.innerHTML=`<div class="card" style="max-width:560px;width:100%;padding:16px">
+    <b>✉️ Сообщение продавцу ${esc(r.seller_name||"")}</b>
+    <div class="hint" style="margin:6px 0">${r.problem?"":"Проблем с аккаунтом в базе не видно — просьбы о замене в тексте нет. "}Текст можно поправить. ${m?"Кнопка откроет форму сообщения продавцу, текст уже будет там — останется нажать «Отправить».":`Кнопка скопирует его и откроет ${r.seller_url?"профиль продавца":"лот"} — там вставь через Ctrl+V.`}</div>
+    <textarea id="sb-text" rows="8" style="width:100%">${esc(r.text)}</textarea>
+    <div class="ttoolbar" style="margin:8px 0 0"><button class="primary" id="sb-go">${m?"✉️ Открыть с готовым текстом":"📋 Скопировать и открыть"}</button><button id="sb-x">Закрыть</button></div></div>`;
+  document.body.appendChild(d);
+  d.onclick=e=>{if(e.target===d)d.remove();};$("#sb-x").onclick=()=>d.remove();
+  $("#sb-go").onclick=()=>{const t=$("#sb-text").value,ok=copyText(t);
+    if(m){window.open(m[0]+"/write?message="+encodeURIComponent(t),"_blank","noopener,noreferrer");$("#sb-go").textContent="✅ Открыто";return;}
+    if(!ok){$("#sb-text").select();alert("Браузер не дал скопировать — текст выделен, нажми Ctrl+C.");return;}
+    if(/^https:\/\//.test(url||""))window.open(url,"_blank","noopener,noreferrer");$("#sb-go").textContent="✅ Скопировано";};}
 const AR_ST={alive:["🟢 жив, боевой","green"],warm:["🟡 жив, прогрев","green"],pause:["⏸ пауза","muted"],spam:["🚫 спамблок","red"],
   frozen:["❄️ заморожен","blue"],noconn:["🔌 нет связи","muted"],revoked:["⚠️ сессия слетела","red"],banned:["⛔ заблокирован","red"],
   dead:["⚰️ в архиве, мёртв","faint"],unk:["❔ не проверен","muted"]};
@@ -12831,7 +12878,7 @@ async function showAccReport(ids){
     <div class="ar-row"><span>Действия за</span>${btn("days",1,"Сегодня")}${btn("days",7,"7 дней")}${btn("days",30,"30 дней")}${btn("days",90,"90 дней")}
       <span class="hint">${dm(f)}–${dm(today)}, рядом изменение к ${S.days===1?"вчера":"предыдущим "+S.days+" дням"}. Без единого захода и действия: ${idle} из ${list.length}</span></div>
     ${list.length?`<div class="ar-wrap" id="ar-t"><table><thead><tr>${h("name","Аккаунт","",1)}${h("st","Статус","",1)}${h("bd","Куплен","",1)}${h("_sum","Всего действий","лайки, реакции, сообщения, комментарии, вступления и записи в книжку")}${h("_days","Дней активен","")}${AR_COLS.map(c=>h(c[0],c[1],c[2])).join("")}${h("last","Последнее действие","")}</tr></thead><tbody>
-      ${rows.map(({a,n,p})=>`<tr data-a="${a.id}" class="${S.pick===a.id?"pick":""}"><td class="l"><b>${esc(actName(a))}</b> <span class="hint">#${a.id}</span></td><td class="l" style="color:var(--${AR_ST[a.st][1]})" title="${esc(a.session_reason||"")}">${AR_ST[a.st][0]}</td><td class="l">${a.bd?dm(a.bd):"—"}</td><td><b>${val("_sum",n._sum)}</b>${dlt("_sum",n._sum,p._sum)}</td><td>${n._days||'<span class="z">—</span>'}</td>${AR_COLS.map(([k])=>`<td>${val(k,n[k])}${dlt(k,n[k],p[k])}</td>`).join("")}<td>${a.last_ts?esc(fmt(a.last_ts)):"—"}</td></tr>`).join("")}
+      ${rows.map(({a,n,p})=>`<tr data-a="${a.id}" class="${S.pick===a.id?"pick":""}"><td class="l"><b>${esc(actName(a))}</b> <span class="hint">#${a.id}</span></td><td class="l" style="color:var(--${AR_ST[a.st][1]})" title="${esc(a.session_reason||"")}">${AR_ST[a.st][0]}${["frozen","revoked","banned","dead"].includes(a.st)?` <button class="ar-claim" data-id="${a.id}" title="Скопировать текст о замене и открыть профиль продавца${a.seller_name?" "+esc(a.seller_name):""}" style="padding:1px 7px;font-size:11px">✉️ продавцу</button>`:""}</td><td class="l">${a.bd?dm(a.bd):"—"}</td><td><b>${val("_sum",n._sum)}</b>${dlt("_sum",n._sum,p._sum)}</td><td>${n._days||'<span class="z">—</span>'}</td>${AR_COLS.map(([k])=>`<td>${val(k,n[k])}${dlt(k,n[k],p[k])}</td>`).join("")}<td>${a.last_ts?esc(fmt(a.last_ts)):"—"}</td></tr>`).join("")}
       <tr class="sum"><td class="l">Итого: ${list.length}</td><td></td><td></td><td>${val("_sum",tot._sum)}${dlt("_sum",tot._sum,ptot._sum)}</td><td></td>${AR_COLS.map(([k])=>`<td>${val(k,tot[k])}${dlt(k,tot[k],ptot[k])}</td>`).join("")}<td></td></tr></tbody></table></div>`:`<p class="hint">Под этот выбор аккаунтов нет.</p>`}
     <div style="margin-top:18px"><b style="font-size:15px">Динамика: ${S.pick?esc(actName(dynList[0])):"все в таблице, "+list.length}</b> ${S.pick?`<button id="ar-all">Показать всех</button>`:`<span class="hint">нажмите на строку аккаунта, чтобы увидеть только его</span>`}</div>
     <div class="ar-row"><span>Сравнить</span>${btn("gran","d","По дням")}${btn("gran","w","По неделям")}${btn("gran","m","По месяцам")}<select id="ar-m">${mets.map(([k,t])=>`<option value="${k}" ${S.metric===k?"selected":""}>${t}</option>`).join("")}</select></div>
@@ -12842,6 +12889,7 @@ async function showAccReport(ids){
     body.parentNode.scrollTop=bs;
     body.querySelectorAll("button[data-g]").forEach(b=>b.onclick=()=>{const g=b.dataset.g;S[g]=g==="days"?+b.dataset.v:b.dataset.v;if(g==="batch"){S.from=S.to="";}draw();});
     body.querySelectorAll("th[data-s]").forEach(t=>t.onclick=()=>{const k=t.dataset.s;if(S.sort===k)S.dir=-S.dir;else{S.sort=k;S.dir=k==="name"||k==="st"?1:-1;}draw();});
+    body.querySelectorAll(".ar-claim").forEach(t=>t.onclick=e=>{e.stopPropagation();writeSeller(+t.dataset.id);});
     body.querySelectorAll("tr[data-a]").forEach(t=>t.onclick=()=>{const i=+t.dataset.a;S.pick=S.pick===i?null:i;draw();});
     const rng=()=>{S.from=$("#ar-f").value;S.to=$("#ar-to").value;S.batch=S.from||S.to?"range":"all";draw();};
     $("#ar-f").onchange=rng;$("#ar-to").onchange=rng;

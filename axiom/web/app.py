@@ -10852,7 +10852,7 @@ def activity_report(days: int = 7, all: int = 0) -> JSONResponse:  # noqa: A002
             "session_state, session_alive, proxy_alive, country, frozen_at, appeal_at, appeal_status, appeal_link, "
             "CASE WHEN COALESCE(tg_2fa,'')<>'' THEN 1 ELSE 0 END has_2fa, "
             "CAST(julianday('now') - julianday(COALESCE(bought_at, created_at)) AS INTEGER) days_alive, "
-            "date(COALESCE(bought_at, created_at)) bought_on, session_reason, "
+            "date(COALESCE(bought_at, created_at)) bought_on, session_reason, lot_url, seller_url, seller_name, "
             "CASE WHEN bought_at IS NOT NULL THEN 1 ELSE 0 END bought "
             "FROM accounts ORDER BY id").fetchall()
         last = {r["a"]: r["ts"] for r in conn.execute(
@@ -11239,9 +11239,52 @@ def _import_tdata_zip(blob: bytes, status: str) -> JSONResponse:
 
 
 @app.post("/api/accounts/import_keys")
-async def accounts_import_keys(file: UploadFile = File(None),
-                               text: str = Form(""),
-                               status: str = Form("warming")) -> JSONResponse:
+async def accounts_import_keys(file: UploadFile = File(None), text: str = Form(""),
+                               status: str = Form("warming"), lot_url: str = Form(""),
+                               seller_url: str = Form("")) -> JSONResponse:
+    """Завести аккаунты и сразу запомнить, с какого лота и у какого продавца."""
+    from channels import seller_claim
+    try:                                     # ссылки проверяем ДО импорта ключей
+        lot_url, seller_url = seller_claim.clean_url(lot_url), seller_claim.clean_url(seller_url)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    with database.get_conn() as conn:
+        before = conn.execute("SELECT COALESCE(MAX(id),0) FROM accounts").fetchone()[0]
+    resp = await _import_keys(file, text, status)
+    if lot_url or seller_url:
+        phones = [x.get("phone") for x in (json.loads(resp.body).get("added") or [])
+                  if isinstance(x, dict) and x.get("phone")]
+        with database.get_conn() as conn:
+            ids = [x[0] for x in conn.execute(
+                "SELECT id FROM accounts WHERE (id>? AND kind='bought') "
+                f"OR phone IN ({','.join('?' * len(phones))})", (before, *phones))]
+            seller_claim.set_source(conn, ids, lot_url or None, seller_url or None)
+    return resp
+
+
+@app.post("/api/accounts/source")
+def accounts_source(body: dict = Body(...)) -> JSONResponse:
+    """Лот и продавец у выбранных аккаунтов. Тело: {ids, lot_url?, seller_url?, seller_name?}."""
+    from channels import seller_claim
+    try:
+        with database.get_conn() as conn:
+            n = seller_claim.set_source(conn, body.get("ids") or [], body.get("lot_url"),
+                                        body.get("seller_url"), body.get("seller_name"))
+    except (ValueError, TypeError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    return JSONResponse({"ok": True, "updated": n})
+
+
+@app.get("/api/account/{acc_id}/claim")
+def account_claim(acc_id: int) -> JSONResponse:
+    """Готовый текст продавцу о замене + ссылки на лот и профиль."""
+    from channels import seller_claim
+    with database.get_conn() as conn:
+        r = seller_claim.claim(conn, acc_id)
+    return JSONResponse(r, status_code=200 if r["ok"] else 404)
+
+
+async def _import_keys(file: UploadFile | None, text: str, status: str) -> JSONResponse:
     """Завести аккаунты из дампа магазина: строки «authkey_hex:dc_id» ИЛИ zip с tdata.
 
     Раньше это умел только консольный модуль (channels.import_authkeys), то есть

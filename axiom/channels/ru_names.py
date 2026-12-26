@@ -142,17 +142,17 @@ def _name_only(full_name: str, default: str) -> str:
 
 def make_label(full_name: str, phone: str | None) -> str:
     """Внутренний ярлык для НАШЕЙ таблицы: «Имя» + последние цифры номера,
-    например «Василий928» — быстро узнать аккаунт по номеру, не путая с профилем
+    например «Василий5328» — быстро узнать аккаунт по номеру, не путая с профилем
     в самом Telegram (там имя чистое, без цифр — см. accounts.tg_name)."""
     first = _name_only(full_name, "Акк")
-    digits = phone_digits(phone)
+    digits = phone_digits(phone, 4)
     return f"{first}{digits}" if digits else first
 
 
 def make_username_base(full_name: str, phone: str | None) -> str:
-    """База для Telegram @username: транслит имени + цифры номера, напр. «vasiliy928».
+    """База для Telegram @username: транслит имени + цифры номера, напр. «vasiliy85328».
     Обычный, не «спамный» вид ника — с именем и цифрами, как у живых людей."""
     first = _name_only(full_name, "user")
     base = translit(first) or "user"
-    digits = phone_digits(phone, 3)
+    digits = phone_digits(phone, 5)
     return f"{base}{digits}" if digits else base

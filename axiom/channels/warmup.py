@@ -269,7 +269,11 @@ async def _setup_profile(client, acc: dict, force: bool = False) -> list[str]:
             # от старой сборки) имя содержит, и такой ник чинить бы не стали. Поэтому
             # ник, начинающийся с имени, но не равный нужному base, тоже переставляем —
             # иначе ботский хвост остаётся навсегда.
-            stale = bool(cur) and bool(want) and cur != base.lower() and cur.startswith(want)
+            # Уже прижившийся ник «имя + хвост номера» любой длины не трогаем.
+            num = "".join(c for c in (acc.get("phone") or "") if c.isdigit())
+            tail_ok = bool(want) and cur[len(want):].isdigit() and num.endswith(cur[len(want):])
+            stale = (bool(cur) and bool(want) and cur != base.lower()
+                     and cur.startswith(want) and not tail_ok)
             if want and (not cur or want not in cur or stale):
                 from telethon.tl.functions.account import CheckUsernameRequest, UpdateUsernameRequest
                 candidate = None
@@ -279,7 +283,7 @@ async def _setup_profile(client, acc: dict, force: bool = False) -> list[str]:
                 # выглядит осмысленно — так живые люди и разбирают тёзок.
                 from channels.ru_names import _name_only, phone_digits
                 nm = translit(_name_only(full_name, "user")) or "user"
-                tail = [phone_digits(acc.get("phone"), n) for n in (4, 5, 6)]
+                tail = [phone_digits(acc.get("phone"), n) for n in (6, 7, 8)]
                 variants = [base] + [nm + t for t in tail if t]
                 # хвост из random — последний рубеж, если и по номеру всё занято
                 variants += [base + str(random.randint(10, 99)),

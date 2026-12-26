@@ -640,6 +640,8 @@ def _save(acc: dict, res: dict, how: str) -> None:
         conn.execute("UPDATE accounts SET appeal_at=datetime('now'), appeal_status=?, appeal_log=?, "
                      "appeal_link=? WHERE id=?", (res["status"], (res["transcript"] or "")[:8000],
                                                   res.get("link"), acc["id"]))
+        if res["status"] == "sent":
+            conn.execute("UPDATE accounts SET appeal_sent_at=datetime('now') WHERE id=?", (acc["id"],))
         who = acc.get("label") or acc.get("phone") or f"#{acc['id']}"
         title, level = {
             "sent": (f"📨 Апелляция подана ({how}): «{who}»", "info"),
@@ -870,6 +872,7 @@ def check_after_captcha(acc_id: int, press_done: bool = True) -> dict:
                          "WHERE id=?", (r["status"], log, acc_id))
             who = acc.get("label") or acc.get("phone") or f"#{acc_id}"
             if r["status"] == "sent":
+                conn.execute("UPDATE accounts SET appeal_sent_at=datetime('now') WHERE id=?", (acc_id,))
                 database.add_event(conn, "ban", f"📨 Апелляция подана: «{who}»", r["body"][:400],
                                    level="info", account_id=acc_id)
             else:
@@ -945,6 +948,13 @@ def reset_stale() -> None:
     with database.get_conn() as conn:
         conn.execute("UPDATE accounts SET appeal_status=CASE WHEN appeal_at IS NULL THEN NULL "
                      "ELSE 'failed' END WHERE appeal_status='running'")
+        # Поданные до появления appeal_sent_at: дату берём из журнала (после последней разморозки).
+        conn.execute(
+            "UPDATE accounts SET appeal_sent_at=(SELECT MAX(e.ts) FROM events e "
+            "WHERE e.account_id=accounts.id AND e.title LIKE '📨 Апелляция подана%' "
+            "AND e.ts > COALESCE((SELECT MAX(u.ts) FROM events u WHERE u.account_id=accounts.id "
+            "AND u.title LIKE '✅ Разморожен%'), '')) "
+            "WHERE frozen_at IS NOT NULL AND appeal_sent_at IS NULL")
 
 
 def tick() -> str | None:

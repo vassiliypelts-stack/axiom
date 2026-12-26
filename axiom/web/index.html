@@ -504,6 +504,16 @@
   .acc-ch.off{background:var(--panel2);color:var(--muted);border-color:var(--border);opacity:.55;}
   .acc-ch.off:hover{opacity:1;}
   .acc-ch.warn{background:var(--panel);color:#C98A00;border-color:#E0A100;}
+  /* этапы заморозки: 4 отрезка — заморожен → «я человек» → подана → ответ Telegram */
+  .frz{min-width:150px;font-size:11px;line-height:1.35;white-space:nowrap;}
+  .frz-bar{display:flex;gap:3px;margin-bottom:4px;}
+  .frz-bar i{flex:1;height:6px;border-radius:3px;background:var(--border);}
+  .frz-bar i.done{background:#3b82f6;}
+  .frz-bar i.wait{background:#16a34a;animation:blink 1.6s infinite;}
+  .frz-bar i.need{background:#d97706;}
+  .frz-bar i.dead{background:#dc2626;}
+  .frz b{font-weight:600;}
+  .frz .soon{color:#dc2626;font-weight:600;}
   /* бейдж прогрева с прогресс-заливкой: «прогрев N/14 дн» */
   .warmb{position:relative;display:inline-flex;align-items:center;border-radius:20px;overflow:hidden;
     border:1px solid color-mix(in srgb,var(--accent2) 45%,transparent);background:var(--panel2);min-width:120px;}
@@ -1242,6 +1252,33 @@ function apBadge(a){if(!a||!(a.appeal_at||a.appeal_status==="running"))return ""
   const t={sent:"Апелляция подана, ждём решения Telegram",needs_human:"Апелляция не дошла до конца: бот задал вопрос (имя/форма/капча) — нужен ответ",failed:"Апелляция: не связались с ботом, повтор через сутки",already_ok:"@SpamBot: ограничений нет",captcha:"Анкета пройдена — осталась галочка «я человек»: карточка → «🧩 Пройти проверку» → «✅ Галочку поставил»"}[a.appeal_status]||"Апелляция подана";
   const bg=a.appeal_status==="sent"?"#16a34a":(a.appeal_status==="needs_human"||a.appeal_status==="captcha")?"#d97706":"#1e40af";
   return ` <span title="${t} · ${isNaN(d)?esc(a.appeal_at):d.toLocaleString("ru-RU")}" style="margin-left:4px;padding:0 6px;border-radius:9px;background:${bg};color:#fff;font-weight:700;${a.appeal_status==="sent"?blink:""}">${ic} ${dd}</span>`;}
+// Этапы заморозки. st — номер текущего отрезка (0–3), cls — его цвет, label — он же корзина фильтра.
+// Явный отказ Telegram система не распознаёт, поэтому «отказано» не пишем: failed — это «не дошла до бота».
+const FRZ_STAGES=["заморожен","проверка «я человек»","апелляция подана","ответ Telegram"];
+const FRZ_BUCKETS=["1 · апелляции ещё нет","1 · апелляция не дошла","2 · нужна галочка","2 · бот ждёт ответа","3 · ждём ответ Telegram","4 · бот: ограничений нет","потерян","не заморожен"];
+function frzState(a){
+  if(!a||!a.frozen_at)return null;
+  const s=a.appeal_status,sent=a.appeal_sent_at,S=(st,cls,b,label,tip)=>({st,cls,bucket:FRZ_BUCKETS[b],label,tip:tip||""});
+  if(a.session_state==="revoked"||a.session_state==="banned"||a.status==="banned")
+    return S(3,"dead",6,a.session_state==="revoked"?"потерян: сессия слетела":"потерян: бан","Доступа к номеру больше нет, апелляцию подать нельзя.");
+  if(s==="already_ok")return S(3,"wait",5,"бот: ограничений нет","@SpamBot ответил, что ограничений нет. Ждём, пока Telegram снимет заморозку.");
+  if(s==="captcha")return S(1,"need",2,"нужна твоя галочка",sent?"Прошлая апелляция подана "+fmt(sent)+", это повторная.":"Анкета пройдена. Карточка → «🧩 Пройти проверку».");
+  if(s==="needs_human"&&!sent)return S(1,"need",3,"бот ждёт ответа","Бот задал вопрос, на который нужен человек: открой карточку.");
+  if(s==="running"&&!sent)return S(0,"wait",0,"подаём сейчас");
+  if(sent)return S(2,"wait",4,"подана "+fmt(sent).slice(0,5)+", ждём ответ",s&&s!=="sent"?"Повторная подача не прошла, но прежняя апелляция принята.":"");
+  if(s==="failed")return S(0,"need",1,"не дошла до бота","Бот не ответил. Это не отказ Telegram, система повторит сама.");
+  return S(0,"need",0,"апелляции ещё нет","Система подаст сама через 72 ч после заморозки, или подай из карточки.");}
+function frzBan(a){
+  const d=parseTs(a.freeze_until);if(!d)return '<span class="hint">дата бана неизвестна</span>';
+  const n=Math.ceil((d-Date.now())/864e5),dd=d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"});
+  return n>0?`<span class="${n<=7?"soon":""}">бан ${dd} · ${n} дн</span>`:`<span class="soon">срок вышел ${dd}</span>`;}
+function frzCell(a){
+  const f=frzState(a);if(!f)return '<span class="no">—</span>';
+  const lost=f.cls==="dead";
+  const bar=FRZ_STAGES.map((n,i)=>`<i class="${lost?"dead":i<f.st?"done":i===f.st?f.cls:""}"></i>`).join("");
+  const tip=[lost?"":`Этап ${f.st+1} из 4: ${FRZ_STAGES[f.st]}`,f.tip,"Путь: "+FRZ_STAGES.join(" → "),
+    a.freeze_since?"Заморожен с "+fmt(a.freeze_since):"",a.freeze_until?"Telegram удалит номер "+fmt(a.freeze_until)+", если не разморозит":""].filter(Boolean).join("\n");
+  return `<div class="frz" title="${esc(tip)}"><div class="frz-bar">${bar}</div><b>${esc(f.label)}</b>${lost?"":"<br>"+frzBan(a)}</div>`;}
 function sbBadge(a){if(!a)return "";let h=a.spam_status==="limited"?` <span class="badge b-stop" title="${SB_TIP}">🚫 СПАМБЛОК</span>`:"";
   if(a.frozen_at)h+=` <span class="badge" style="background:#dbeafe;color:#1e40af;border:1px solid #93c5fd" title="${FROZEN_TIP} Замечено: ${esc(String(a.frozen_at).slice(0,16))} UTC">❄️ ЗАМОРОЖЕН${apBadge(a)}</span>`;
   return h;}
@@ -3212,6 +3249,8 @@ async function viewAgents(v){
         if(r.session_state==='noconn')return `<span class="badge b-nurture" title="не достучались ни через прокси, ни напрямую — про сессию не судим. ${tip}"><span class="sdot gy"></span>нет связи</span>`;
         return '<span class="badge b-nurture" title="ещё не проверялся — нажми «Проверить живость всех»"><span class="sdot gy"></span>не проверен</span>';
       }},
+      {key:"freeze_until",label:"❄️ Заморозка",render:frzCell,filterBuckets:FRZ_BUCKETS,
+        filterBucket:r=>(frzState(r)||{bucket:"не заморожен"}).bucket},
       {key:"has_spare",label:"🧯 Запаска",render:r=>{
         // Родным запаска не нужна: у хозяина есть доступ к SMS, он войдёт заново сам.
         if(r.protected)return '<span class="no" title="родной номер — восстанавливается по SMS, запаска не нужна">—</span>';
@@ -7640,6 +7679,7 @@ async function openAgent(id){
       <b>❄️ Заморожен Telegram</b> <span class="hint">(подтверждено ${rel(a.frozen_at)})</span>
       <div class="hint" style="margin:6px 0 8px;line-height:1.5">Апелляция уходит в @SpamBot <b>с сервера</b>, той же сессией — телефон и Desktop не открывать.
         Текст — на языке переписки номера, можно поправить. Не подашь сам — через 72 ч после заморозки система подаст сама (не больше 5 в сутки на парк).</div>
+      <div style="margin:0 0 8px;max-width:320px">${frzCell(a)}</div>
       ${a.appeal_at?`<div class="hint" style="margin-bottom:6px"><b>Прошлая апелляция:</b> ${fmt(a.appeal_at)} · ${esc(APST[a.appeal_status]||a.appeal_status||"")}</div>`:""}
       ${a.appeal_status==="captcha"?`<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#92400e;line-height:1.5">
         <b>🧩 Осталась проверка «я человек».</b> 1) «🧩 Пройти проверку» — пульт возьмёт у бота свежую ссылку (старая живёт недолго) и откроет её, поставь галочку (Telegram в браузере не нужен). 2) Вернись сюда и нажми «✅ Галочку поставил» — пульт нажмёт у бота [Done] и прочитает ответ.

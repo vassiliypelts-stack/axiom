@@ -456,6 +456,13 @@ _EXTRA_ACCOUNT_COLS = {
     # выдаётся при заливке (appeal.ensure_emails), идёт в анкету @SpamBot, годится и как
     # почта восстановления облачного пароля. Все письма приходят в один ящик владельца.
     "email": "TEXT",
+    # Этапы заморозки (колонка «Заморозка» в пульте), всё UTC. since/until — даты самого
+    # Telegram (help.getAppConfig): until — когда номер удалят, если не разморозят.
+    # appeal_sent_at — когда @SpamBot подтвердил приём апелляции; в отличие от appeal_at
+    # и appeal_status его не затирает неудачный повтор.
+    "freeze_since": "TEXT",
+    "freeze_until": "TEXT",
+    "appeal_sent_at": "TEXT",
 }
 
 

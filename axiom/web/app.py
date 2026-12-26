@@ -966,9 +966,14 @@ def accounts_list() -> JSONResponse:
             listen_csv = database.get_setting(conn, "listen_account_id") or ""
         listen_ids = {x.strip() for x in listen_csv.split(",") if x.strip()}
         notify_id = database.get_setting(conn, "notify_sender_account_id")
+        # начало заморозки: дата Telegram, а пока её нет — из журнала событий
+        from channels.appeal import frozen_since
+        frozen_from = {r["id"]: r["freeze_since"] or frozen_since(conn, r["id"])
+                       for r in rows if r["frozen_at"]}
     out = []
     for r in rows:
         d = dict(r)
+        d["freeze_since"] = frozen_from.get(d["id"])
         # Рассчитываем до удаления tg_session из ответа: браузеру нужен только
         # безопасный итог, а не сама строка авторизации.
         d["cold_outreach"] = _cold_outreach_state(d)

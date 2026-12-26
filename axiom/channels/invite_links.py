@@ -325,10 +325,40 @@ def _mark_frozen(acc_id: int, frozen: bool) -> None:
                                    "апелляцией в самом Telegram или через @SpamBot.",
                                    level="warn", account_id=acc_id)
         elif r["frozen_at"]:
-            conn.execute("UPDATE accounts SET frozen_at=NULL WHERE id=?", (acc_id,))
+            conn.execute("UPDATE accounts SET frozen_at=NULL, freeze_since=NULL, freeze_until=NULL, "
+                         "appeal_sent_at=NULL WHERE id=?", (acc_id,))
             database.add_event(conn, "account", f"✅ Разморожен: «{r['label']}»",
                                "Telegram снова пускает номер к закрытым для замороженных методам.",
                                level="good", account_id=acc_id)
+
+
+async def _freeze_dates(client) -> dict:
+    from telethon.tl.functions.help import GetAppConfigRequest
+    cfg = await client(GetAppConfigRequest(hash=0))
+    out = {}
+    for item in getattr(getattr(cfg, "config", None), "value", None) or []:
+        if item.key in ("freeze_since_date", "freeze_until_date"):
+            ts = int(getattr(item.value, "value", 0) or 0)
+            if ts > 0:
+                out[item.key] = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    return out
+
+
+def _sync_freeze_dates(acc_id: int, client) -> None:
+    """Когда Telegram заморозил номер и когда удалит. Не прислал дату — оставляем как было:
+    пульт честно напишет «дата неизвестна», сами её не вычисляем."""
+    from channels import listener
+    try:
+        d = asyncio.run_coroutine_threadsafe(_freeze_dates(client), listener._LOOP).result(timeout=30)
+    except Exception as e:  # noqa: BLE001
+        _log(f"#{acc_id}: даты заморозки не прочитаны: {type(e).__name__}: {e}")
+        return
+    if not d.get("freeze_until_date"):
+        _log(f"#{acc_id}: Telegram не прислал дату удаления замороженного номера")
+    with database.get_conn() as conn:
+        conn.execute("UPDATE accounts SET freeze_since=COALESCE(?, freeze_since), "
+                     "freeze_until=COALESCE(?, freeze_until) WHERE id=?",
+                     (d.get("freeze_since_date"), d.get("freeze_until_date"), acc_id))
 
 
 def sync_tg_stats() -> int:
@@ -345,6 +375,7 @@ def sync_tg_stats() -> int:
             from channels.antiban import classify_error
             if classify_error(e) == "frozen":
                 _mark_frozen(acc_id, True)
+                _sync_freeze_dates(acc_id, client)
             else:
                 _log(f"#{acc_id}: книжка/сторис не прочитаны: {type(e).__name__}: {e}")
             continue

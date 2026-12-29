@@ -1451,6 +1451,12 @@ def accounts_bulk(payload: dict = Body(...)) -> JSONResponse:
                 freed = cur.rowcount or 0
         return JSONResponse({"ok": True, "updated": len(ids), "status": status,
                              "proxies_freed": freed})
+    if action == "owner":
+        # Пустая строка снимает пометку.
+        owner = str(payload.get("owner") or "").strip()[:60]
+        with database.get_conn() as conn:
+            conn.execute(f"UPDATE accounts SET owner=? WHERE id IN ({qm})", (owner, *ids))
+        return JSONResponse({"ok": True, "updated": len(ids), "owner": owner})
     if action == "acc_role":
         role = (payload.get("acc_role") or "").strip()
         if role not in ("own", "service", "combat"):

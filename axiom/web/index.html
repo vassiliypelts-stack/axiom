@@ -2950,6 +2950,9 @@ async function viewAgents(v){
             <option value="combat">🪖 боевой</option>
           </select>
           <button id="ab-role-go">применить</button></span>
+        <span style="display:inline-flex;align-items:center;gap:6px" title="Чей это аккаунт (фамилия). Пустое поле — снять пометку.">владелец
+          <input id="ab-owner" type="text" maxlength="60" placeholder="Фамилия" style="max-width:150px">
+          <button id="ab-owner-go">применить</button></span>
         <span style="display:inline-flex;align-items:center;gap:6px">лимит <input id="ab-limit" type="number" min="1" placeholder="15" style="max-width:80px"> <button id="ab-limit-go">применить</button></span>
         <span style="display:inline-flex;align-items:center;gap:6px">статус
           <select id="ab-status"><option value="">—</option><option value="warming">прогрев</option><option value="active">активен</option><option value="paused">пауза</option><option value="banned">бан</option></select>
@@ -3206,20 +3209,21 @@ async function viewAgents(v){
   smartTable($("#acc-tbl"),{
     tableKey:"agents",
     numbered:true,pii:true,
-    rows:aShown,searchKeys:["label","phone","username","role"],
+    rows:aShown,searchKeys:["label","phone","username","role","owner"],
     onDraw:rows=>{accFiltered=rows;},
     // Зелёная подсветка «рабочих» — с кем можно работать прямо сейчас: подключён,
     // сессия жива, прокси жив, не забанен. Видно на глаз, кого пускать в бой.
     // Замороженный (frozen_at) и спамблок — не «рабочие»: писать новым людям они не могут,
     // зелёная строка звала пускать их в бой.
     rowClass:r=>(r.tg_connected&&r.session_state==='alive'&&r.proxy_alive===1&&r.status!=='banned'&&!r.frozen_at&&r.spam_status!=='limited')?"row-ready":"",
-    groupOptions:[{key:"acc_role",label:"назначение"},{key:"protected",label:"защита от автоматики"},{key:"role",label:"роль в продажах"},{key:"status",label:"статус"},{key:"session_state",label:"живость"}],
-    groupFmt:(k,val)=>k==="acc_role"?(ACC_ROLE_RU[val]||val):k==="protected"?(val==="1"?"🔒 Защищены (не парсят, не шлют)":"✅ В работе"):k==="role"?(ROLE_RU[val]||val):k==="session_state"?(ACC_LIVE[val]||"⚪ не проверялись"):(ACC_ST[val]||val),
+    groupOptions:[{key:"owner",label:"владелец"},{key:"acc_role",label:"назначение"},{key:"protected",label:"защита от автоматики"},{key:"role",label:"роль в продажах"},{key:"status",label:"статус"},{key:"session_state",label:"живость"}],
+    groupFmt:(k,val)=>k==="acc_role"?(ACC_ROLE_RU[val]||val):k==="protected"?(val==="1"?"🔒 Защищены (не парсят, не шлют)":"✅ В работе"):k==="role"?(ROLE_RU[val]||val):k==="session_state"?(ACC_LIVE[val]||"⚪ не проверялись"):k==="owner"?(val==="—"?"без владельца":esc(val)):(ACC_ST[val]||val),
     onRowClick:openAgent,
     columns:[
       {key:"sel",label:"",render:r=>`<input type="checkbox" class="acc-sel" data-id="${r.id}" ${selAcc.has(r.id)?"checked":""}>`},
       {key:"label",label:"Ярлык",cls:"name",render:r=>`<span style="display:inline-flex;align-items:center;gap:8px">${r.avatar?`<img src="/api/account/${r.id}/avatar?t=${Date.now()}" style="width:26px;height:26px;border-radius:50%;object-fit:cover">`:`<span style="width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:#7A530A;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700">${esc((r.label||r.phone||"?").slice(0,1).toUpperCase())}</span>`}${esc(r.label)||'<span class="no">—</span>'}${sbBadge(r)}<span style="display:inline-flex;gap:3px;flex:none">${accChIcons(r)}</span>${r.tg_connected?` <button class="acc-eye" data-id="${r.id}" data-label="${esc(r.label||r.username||('#'+r.id))}" title="Заглянуть внутрь: профиль + переписки, без входа в Telegram">👁</button>`:''}</span>`},
       {key:"phone",label:"Телефон",cls:"mono",render:r=>r.phone?`<span class="pii">${esc(r.phone)}</span>`:'<span class="no">—</span>'},
+      {key:"owner",label:"Владелец",render:r=>r.owner?`<span class="badge b-active">${esc(r.owner)}</span>`:'<span class="no">—</span>'},
       // Назначение: родной / служебный / боевой. Пустое acc_role сервер выводит сам
       // (по protected и флагам уведомителя), такие помечаем «авто» — видно, что
       // назначение угадано, а не проставлено руками.
@@ -3504,6 +3508,11 @@ async function viewAgents(v){
   $("#ab-identity").onclick=()=>{
     if(!selAcc.size){$("#ab-msg").textContent="ничего не выбрано";return;}
     showIdentityDialog([...selAcc],bulk);
+  };
+  $("#ab-owner-go").onclick=()=>{
+    const v=$("#ab-owner").value.trim();
+    if(!v&&!confirm("Поле пустое — снять пометку владельца у выбранных?"))return;
+    bulk({action:"owner",owner:v},r=>r.owner?`владелец «${r.owner}» у ${r.updated} акк.`:`пометка владельца снята у ${r.updated} акк.`);
   };
   $("#ab-role-go").onclick=()=>{
     const v=$("#ab-role").value;

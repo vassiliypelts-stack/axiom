@@ -3617,7 +3617,7 @@ def _meetings_scheduler() -> None:
                 stuck = check_stuck_replies(conn, alarms=alarms)
                 if stuck:
                     print(f"[сторож] новых тревог «не отвечено вовремя»: {stuck}")
-                stalled = check_campaigns_stalled(conn, alarms=alarms)
+                stalled = check_campaigns_stalled(conn)
                 if stalled:
                     print(f"[сторож] кампаний встало: {stalled}")
             # Личка — ТОЛЬКО после закрытия conn: notify пишет флаг «уже сообщили»
@@ -3802,10 +3802,9 @@ def _night_reply_scheduler() -> None:
 
 
 def _daily_report_scheduler() -> None:
-    """Утренняя сводка по кампаниям в личку (channels/notify.send_daily_report),
-    раз в сутки в 09:00 МСК. Дата последней отправки в app_settings — иначе за 10
-    минут окна 09:00-09:10 тик (раз в 10 мин) выстрелил бы дважды, а после рестарта
-    пульта в этом окне — ещё раз."""
+    """Сводка по кампаниям в личку (channels/notify.send_daily_report): ОДНА в день, в
+    11 МСК = 13:00 Алматы, обед владельца. Окно — весь час, чтобы рестарт пульта его не
+    съел; от повтора держит дата последней отправки в app_settings."""
     import os
     import subprocess
     import sys
@@ -3817,23 +3816,16 @@ def _daily_report_scheduler() -> None:
         try:
             from channels.antiban import msk_now
             now = msk_now()
-            # Два окна: утро (план на день) и вечер (итог дня). Вечерний отчёт нужен
-            # затем же, зачем утренний, но с другим вопросом: утром — «что делать»,
-            # вечером — «сработало ли». Ключ даты у каждого свой, иначе один отчёт
-            # съедал бы окно другого.
-            if now.hour == 9 and now.minute < 10:
-                slot, key = "утро", "daily_report_sent_date"
-            elif now.hour == 21 and now.minute < 10:
-                slot, key = "вечер", "evening_report_sent_date"
-            else:
+            if now.hour != 11:
                 continue
+            key = "daily_report_sent_date"
             today = now.strftime("%Y-%m-%d")
             with database.get_conn() as conn:
                 last = database.get_setting(conn, key)
                 if last == today:
                     continue
                 database.set_setting(conn, key, today)
-            print(f"[daily report] окно {slot} {today}")
+            print(f"[daily report] {today}")
             res = subprocess.run([sys.executable, "-m", "channels.notify", "--daily-report"],
                                  cwd=str(BASE_DIR.parent), timeout=300, env=env,
                                  capture_output=True, text=True, encoding="utf-8",

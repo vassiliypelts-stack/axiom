@@ -337,64 +337,99 @@ async def notify_meeting_cancelled(contact_id: int, last_message: str | None,
 DAILY_REPORT_TARGET_SETTING = "daily_report_target"
 
 
+DAILY_REPORT_SIG_SETTING = "daily_report_sig"
+_STALLED_HOURS = 2      # как scheduler.CAMPAIGN_STALLED_HOURS
+
+
+def daily_digest_text(conn) -> tuple[str, str, bool]:
+    """Короткая сводка за последние 24 часа: (текст, подпись состояния, была ли активность).
+
+    Одна строка на кампанию, где что-то происходило, и одна на вставшую. Полный отчёт
+    с цифрами по кампании остаётся за кнопкой «📤 Отчёт в ЛС»: в ежедневной сводке он
+    шестой день подряд приходил одинаковым (30.12.2026).
+    Подпись — вставшие кампании и число ждущих звонка: по ней видно, изменилось ли
+    что-то с прошлой сводки.
+    """
+    from channels.antiban import msk_now
+    camps = conn.execute(
+        "SELECT id, name, status FROM campaigns "
+        "WHERE COALESCE(archived,0)=0 AND status != 'draft' ORDER BY id").fetchall()
+    since = conn.execute("SELECT datetime('now','-1 day') t").fetchone()["t"]
+    fresh = conn.execute(
+        "SELECT datetime('now', ?) t", (f"-{_STALLED_HOURS} hours",)).fetchone()["t"]
+    today = msk_now().strftime("%Y-%m-%d")
+
+    leads = conn.execute(
+        "SELECT DISTINCT c.id, c.lead_since, c.owner_contacted_at FROM contacts c "
+        "JOIN campaign_contacts cc ON cc.contact_id=c.id "
+        "JOIN campaigns k ON k.id=cc.campaign_id "
+        "WHERE COALESCE(k.archived,0)=0 AND k.status != 'draft' AND c.lead_since IS NOT NULL "
+        "AND c.deleted_at IS NULL AND COALESCE(c.is_test,0)=0").fetchall()
+    new_leads = sum(1 for r in leads if r["lead_since"].replace("T", " ") >= since)
+    waiting = sum(1 for r in leads
+                  if database.lead_heat(r["lead_since"], r["owner_contacted_at"]) != "done")
+
+    moved, stalled, stalled_ids = [], [], []
+    for camp in camps:
+        sent = conn.execute(
+            "SELECT COUNT(*) c FROM campaign_contacts cc JOIN contacts c ON c.id=cc.contact_id "
+            "WHERE cc.campaign_id=? AND COALESCE(c.is_test,0)=0 AND cc.sent_at>=?",
+            (camp["id"], since)).fetchone()["c"]
+        # Ответ считаем, только если этому человеку писала именно эта кампания.
+        replied = conn.execute(
+            "SELECT COUNT(DISTINCT m.contact_id) c FROM messages m "
+            "JOIN campaign_contacts cc ON cc.contact_id=m.contact_id "
+            "JOIN contacts c ON c.id=m.contact_id "
+            "WHERE cc.campaign_id=? AND cc.sent_at IS NOT NULL AND COALESCE(c.is_test,0)=0 "
+            "AND m.direction='in' AND m.ts>=?",
+            (camp["id"], since)).fetchone()["c"]
+        if sent or replied:
+            moved.append(f"• {camp['name']}: отправлено {sent}, ответили {replied}")
+        # Метку ставит сторож scheduler.check_campaigns_stalled; если с тех пор
+        # отправки пошли — кампания уже не стоит.
+        if (camp["status"] == "running" and
+                (database.get_setting(conn, f"campaign_stalled_alert:{camp['id']}", "") or "")
+                == today):
+            last = conn.execute(
+                "SELECT datetime(MAX(sent_at)) t, strftime('%d.%m', MAX(sent_at), '+3 hours') d "
+                "FROM campaign_contacts WHERE campaign_id=?", (camp["id"],)).fetchone()
+            if not last["t"] or last["t"] < fresh:
+                stalled_ids.append(camp["id"])
+                stalled.append(f"• {camp['name']}: " + (
+                    f"последняя отправка {last['d']}" if last["d"] else "ещё не отправляла"))
+
+    lines = ["📊 Сводка за сутки", f"🔥 Новых лидов: {new_leads} · ждут звонка: {waiting}"]
+    if moved:
+        lines += ["", "Рассылка:"] + moved
+    if stalled:
+        lines += ["", "🛑 Стоят, хотя включены:"] + stalled
+    sig = f"{stalled_ids}|{waiting}"
+    return "\n".join(lines)[:3900], sig, bool(moved or new_leads)
+
+
 async def send_daily_report() -> None:
-    """Утренняя сводка по кампаниям в личку — название, всего в кампании, отправлено,
-    ответило, выведено на КЭВ (созвон). Одним сообщением по всем активным кампаниям
-    (архивные и черновики не в счёт — по ним отчитываться нечем)."""
+    """Единственное служебное сообщение о кампаниях за день (запрошено 30.12.2026).
+
+    Заменяет утреннюю и вечернюю сводки, «Пошла рассылка» и «Кампания встала». Если за
+    сутки ничего не произошло и состояние то же, что в прошлой сводке, — молчим.
+    """
     try:
         with database.get_conn() as conn:
             sender_id = database.get_setting(conn, NOTIFY_SENDER_SETTING)
-            # Отдельная настройка получателя — по умолчанию @neiro_0001 (запрошено явно),
-            # но не жёстко зашито: сменится получатель — правится тут же в app_settings.
+            # Отдельная настройка получателя, один адрес: общий список
+            # notify_owner_target нарочно с запасом — он для встреч и лидов.
             target = database.get_setting(conn, DAILY_REPORT_TARGET_SETTING, "@neiro_0001")
             if not sender_id or not target:
                 print("[daily report] не настроен отправитель — см. пульт: «Аккаунты» → "
                       "«уведомляет о встречах»")
                 return
-            camps = conn.execute(
-                "SELECT id, name, status, audience_tag, channel, tg_verified_only FROM campaigns "
-                "WHERE archived=0 AND status != 'draft' ORDER BY id"
-            ).fetchall()
-            if not camps:
+            text, sig, active = daily_digest_text(conn)
+            if not active and sig == (database.get_setting(conn, DAILY_REPORT_SIG_SETTING, "") or ""):
+                print("[daily report] без изменений — не шлём")
                 return
-            # Заголовок по времени суток: утром сводка отвечает на «что делать
-            # сегодня», вечером — на «сработало ли». Один и тот же текст «на утро»
-            # в 21:00 читался бы как вчерашний и сбивал бы с толку.
-            from channels.antiban import msk_now
-            hour = msk_now().hour
-            head = ("📊 Сводка по кампаниям на утро" if hour < 15
-                    else "📊 Итоги дня по кампаниям")
-            lines = [head]
-            ids = [c["id"] for c in camps]
-            marks = ",".join("?" for _ in ids)
-            tot = conn.execute(
-                "SELECT DISTINCT c.id, c.lead_since, c.owner_contacted_at FROM contacts c "
-                f"JOIN campaign_contacts cc ON cc.contact_id=c.id AND cc.campaign_id IN ({marks}) "
-                "WHERE c.lead_since IS NOT NULL AND c.deleted_at IS NULL AND COALESCE(c.is_test,0)=0", ids).fetchall()
-            today_start = conn.execute("SELECT date('now') d").fetchone()["d"]
-            heat = {}
-            for r in tot:
-                h = database.lead_heat(r["lead_since"], r["owner_contacted_at"])
-                heat[h] = heat.get(h, 0) + 1
-            n_today = sum(1 for r in tot if (r["lead_since"] or "") >= today_start)
-            lines.append(f"🔥 лиды (ушли тебе в ЛС): сегодня {n_today} · всего {len(tot)}")
-            if tot:
-                lines.append(f"⏱ ждут звонка: 🟢 {heat.get('green', 0)} · 🟡 {heat.get('yellow', 0)} · "
-                             f"🔴 {heat.get('red', 0)} · ✅ связался: {heat.get('done', 0)}")
-            # Подробный блок — только по идущим кампаниям: остановленные месяцами
-            # давали одни нули и раздували сводку. Их лиды, ждущие звонка, остаются
-            # в общем счётчике выше.
-            for camp in camps:
-                if camp["status"] != "running":
-                    continue
-                # Тот же расчёт, что у отчёта по одной кампании (кнопка «📤 Отчёт в ЛС»
-                # и экран кампании) — не заводим второй, похожий, который потом
-                # разъедется с первым.
-                block = campaign_report_text(conn, camp["id"])
-                if block:
-                    lines.append("\n" + block.replace("📊 «", "🎯 «", 1))
-            text = "\n".join(lines)
-        await _send_to_owner(sender_id, target, text, "утренняя сводка", 0)
+        await _send_to_owner(sender_id, target, text, "сводка за сутки", 0)
+        with database.get_conn() as conn:
+            database.set_setting(conn, DAILY_REPORT_SIG_SETTING, sig)
     except Exception as e:  # noqa: BLE001 — фоновый тик не должен ронять пульт
         print(f"[daily report] сбой: {e}")
 
@@ -857,7 +892,7 @@ if __name__ == "__main__":
     import asyncio
 
     p = argparse.ArgumentParser(description="Уведомления владельцу AXIOM")
-    p.add_argument("--daily-report", action="store_true", help="утренняя сводка по кампаниям")
+    p.add_argument("--daily-report", action="store_true", help="сводка по кампаниям за сутки")
     p.add_argument("--campaign-report", type=int, metavar="CID",
                    help="отчёт по ОДНОЙ кампании в личку (кнопка «📤 Отчёт в ЛС»)")
     args = p.parse_args()
@@ -867,100 +902,6 @@ if __name__ == "__main__":
         result = asyncio.run(send_campaign_report(args.campaign_report))
         if not result.get("ok"):
             print(f"[campaign report] {result.get('error')}")
-
-
-SENDING_RESUMED_FLAG = "sending_resumed_notified"
-
-
-async def notify_sending_resumed(campaign_id: int) -> None:
-    """Сообщить в личку, что по кампании РЕАЛЬНО пошли отправки.
-
-    ЗАЧЕМ. «Кампания запущена» и «сообщения уходят» — разные вещи: 17-19.09 по 9407
-    кампания стояла в статусе running трое суток, а писем не уходило (все номера
-    были в автопаузах, часть — по ошибочному расчёту в сутках). Владелец узнавал об
-    этом, только открыв пульт и пересчитав строки глазами.
-
-    Шлём ОДИН раз на кампанию за сутки — по факту первой успешной отправки, с тем,
-    что уже известно: сколько ушло, доставлено, прочитано, ответили. Флаг в
-    app_settings держит обещание «один раз»: тик планировщика проходит часто, и без
-    него сообщение дублировалось бы на каждой новой отправке.
-    """
-    try:
-        with database.get_conn() as conn:
-            today = _date_key()
-            flag = f"{SENDING_RESUMED_FLAG}:{campaign_id}"
-            if (database.get_setting(conn, flag, "") or "") == today:
-                return                      # за сегодня уже отчитались
-            sender_id = database.get_setting(conn, NOTIFY_SENDER_SETTING)
-            target = database.get_setting(conn, NOTIFY_TARGET_SETTING, "@neiro_0001")
-            if not sender_id or not target:
-                return
-            row = conn.execute("SELECT name FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
-            if not row:
-                return
-            # sent_at хранится в UTC, отчётные сутки — московские. Считаем
-            # границы суток как UTC-моменты, чтобы уведомление совпадало с рабочим днём.
-            day_bounds = conn.execute(
-                "SELECT datetime(date('now','+3 hours'),'-3 hours') AS today_start, "
-                "datetime(date('now','+3 hours','+1 day'),'-3 hours') AS tomorrow_start, "
-                "datetime(date('now','+3 hours','-1 day'),'-3 hours') AS yesterday_start"
-            ).fetchone()
-            today_start = day_bounds["today_start"]
-            tomorrow_start = day_bounds["tomorrow_start"]
-            yesterday_start = day_bounds["yesterday_start"]
-            sent = conn.execute(
-                "SELECT COUNT(*) c FROM campaign_contacts cc "
-                "JOIN contacts c ON c.id=cc.contact_id "
-                "WHERE cc.campaign_id=? AND COALESCE(c.is_test,0)=0 "
-                "AND cc.sent_at>=? AND cc.sent_at<?",
-                (campaign_id, today_start, tomorrow_start)).fetchone()["c"]
-            if not sent:
-                return                      # отправок сегодня ещё нет — отчитываться не о чем
-            yesterday_sent = conn.execute(
-                "SELECT COUNT(*) c FROM campaign_contacts cc "
-                "JOIN contacts c ON c.id=cc.contact_id "
-                "WHERE cc.campaign_id=? AND COALESCE(c.is_test,0)=0 "
-                "AND cc.sent_at>=? AND cc.sent_at<?",
-                (campaign_id, yesterday_start, today_start)).fetchone()["c"]
-            total = conn.execute(
-                "SELECT COUNT(*) c FROM campaign_contacts cc "
-                "JOIN contacts c ON c.id=cc.contact_id "
-                "WHERE cc.campaign_id=? AND COALESCE(c.is_test,0)=0",
-                (campaign_id,)).fetchone()["c"]
-            read = conn.execute(
-                "SELECT COUNT(DISTINCT m.contact_id) c FROM messages m "
-                "JOIN campaign_contacts cc ON cc.contact_id=m.contact_id "
-                "JOIN contacts c ON c.id=m.contact_id "
-                "WHERE cc.campaign_id=? AND COALESCE(c.is_test,0)=0 "
-                "AND m.direction='out' AND m.read_at IS NOT NULL",
-                (campaign_id,)).fetchone()["c"]
-            replied = conn.execute(
-                "SELECT COUNT(DISTINCT m.contact_id) c FROM messages m "
-                "JOIN campaign_contacts cc ON cc.contact_id=m.contact_id "
-                "JOIN contacts c ON c.id=m.contact_id "
-                "WHERE cc.campaign_id=? AND COALESCE(c.is_test,0)=0 "
-                "AND m.direction='in'",
-                (campaign_id,)).fetchone()["c"]
-            who = conn.execute(
-                "SELECT COALESCE(a.label, a.phone, '#'||a.id) AS who, COUNT(*) n "
-                "FROM campaign_contacts cc JOIN accounts a ON a.id=cc.account_id "
-                "JOIN contacts c ON c.id=cc.contact_id "
-                "WHERE cc.campaign_id=? AND COALESCE(c.is_test,0)=0 "
-                "AND cc.sent_at>=? AND cc.sent_at<? "
-                "GROUP BY cc.account_id ORDER BY n DESC",
-                (campaign_id, today_start, tomorrow_start)).fetchall()
-        lines = [f"✅ Пошла рассылка: «{row['name']}»",
-                 f"Сегодня отправлено: {sent}",
-                 f"Вчера отправлено: {yesterday_sent}"]
-        if who:
-            lines.append("С аккаунтов: " + ", ".join(f"{r['who']} ({r['n']})" for r in who))
-        lines.append(f"Всего по кампании: {total} · прочитали {read} · ответили {replied}")
-        await _send_to_owner(sender_id, target, "\n".join(lines),
-                             "старт отправок", 0)
-        with database.get_conn() as conn:
-            database.set_setting(conn, flag, today)
-    except Exception as e:  # noqa: BLE001 — уведомление не должно ронять рассылку
-        print(f"[notify sending] {e}")
 
 
 CRITICAL_FLAG = "critical_notified"

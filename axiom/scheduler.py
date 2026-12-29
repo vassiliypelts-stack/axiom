@@ -812,15 +812,13 @@ CAMPAIGN_STALLED_HOURS = 2
 _CAMPAIGN_ALERT_KEY = "campaign_stalled_alert"
 
 
-def check_campaigns_stalled(conn, now: datetime | None = None,
-                            alarms: list | None = None) -> int:
+def check_campaigns_stalled(conn, now: datetime | None = None) -> int:
     """Сторож: кампания в статусе 'running', окно открыто, а отправок нет.
 
     ЗАЧЕМ. 'running' значит «идёт», но по факту рассылка встаёт молча: все номера в
     автопаузах, упёрлись в дневной лимит, кончилась очередь, сдох планировщик. 17-19.09
     по 9407 кампания так простояла трое суток, и владелец заметил это, только открыв
-    пульт. notify_sending_resumed сообщает, когда отправки ПОШЛИ; обратный случай —
-    когда они встали — не сообщал никто.
+    пульт. Пишем событие в колокольчик и метку для дневной сводки.
 
     Бьём только в рабочее окно САМОЙ кампании: ночью и в воскресенье тишина штатная
     (database.outreach_allowed), и тревожить ею бессмысленно.
@@ -829,7 +827,6 @@ def check_campaigns_stalled(conn, now: datetime | None = None,
     """
     now = now or _utcnow()
     fired = 0
-    alarms = [] if alarms is None else alarms
     rows = conn.execute(
         "SELECT * FROM campaigns WHERE status='running' AND COALESCE(archived,0)=0"
     ).fetchall()
@@ -859,14 +856,8 @@ def check_campaigns_stalled(conn, now: datetime | None = None,
             f"а отправок нет {since}. Причина обычно одна из: все номера в автопаузах, "
             f"упёрлись в дневной лимит, нет живых аккаунтов на кампании.",
             level="bad", campaign_id=camp["id"])
-        # Личку кладём в alarms — шлёт вызывающий, после закрытия conn (lock).
-        alarms.append((
-            f"campaign_stalled:{camp['id']}",
-            f"🛑 Кампания встала: «{camp['name']}»",
-            f"Статус running, рабочее окно открыто, в очереди ещё {left} человек, "
-            f"а отправок нет {since}.\n"
-            "Обычно это автопаузы номеров, дневной лимит или нет живых аккаунтов.",
-            0, camp["id"]))
+        # В личку отдельно не пишем: по метке ниже кампания попадает в сводку раз в
+        # день (channels.notify.daily_digest_text).
         database.set_setting(conn, key, today)
         fired += 1
     return fired

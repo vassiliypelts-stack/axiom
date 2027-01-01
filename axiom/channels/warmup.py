@@ -90,6 +90,57 @@ WARM_PLAN = {
 }
 READY_STAGE = 14  # ~2 недели плавного прогрева → 'active'
 
+
+# --------------------------------------------------------------------------- #
+#  РАССИНХРОНИЗАЦИЯ ПРОГРЕВА (анти-ферма)                                     #
+# --------------------------------------------------------------------------- #
+# ЗАЧЕМ. Партия @vasiliy (04-06.12) слегла 26.12 вся разом, PeerFlood=0 —
+# рассылок не было. Колумбийская партия заморожена секунда-в-секунду
+# (frozen_at 06:35:48-06:35:57). Бан не за спам, а за ПОХОЖЕСТЬ: пачка
+# аккаунтов с одним почерком прогрева — одна ступень в один день, один и тот
+# же набор действий у соседних номеров. Чтобы парк не выглядел фермой, каждый
+# номер идёт по лестнице в свой календарь и своим количеством действий.
+#
+# Всё детерминировано от (id аккаунта + дата): в пределах суток стабильно
+# (перезапуск планировщика не превращает график в лотерею), изо дня в день
+# сдвигается. Образец — _upkeep_due_now и _story_like_chance.
+
+def _warm_rng(account_id: int, day: str, salt: str) -> random.Random:
+    """Персональный детерминированный ГПСЧ номера на конкретные сутки."""
+    return random.Random(f"warm:{salt}:{account_id}:{day}")
+
+
+def _warm_active_day(account_id: int, day: str) -> bool:
+    """Поднимаем ли сегодня ступень этого номера.
+
+    Раньше full_day срабатывал на первом заходе КАЖДОЙ новой даты UTC: все
+    номера, прогнанные вчера, поднимали ступень сегодня — лестница у всей
+    пачки шла в ногу. Теперь каждый номер «дозревает» примерно 3 дня из 4,
+    по своему календарю: соседи оказываются на разных ступенях и не делают
+    одинаковый набор действий в один день. На ступени 0 — всегда активны
+    (оформление профиля в первый заход)."""
+    return _warm_rng(account_id, day, "day").random() < 0.75
+
+
+def _warm_jitter_plan(plan: dict, account_id: int, day: str) -> dict:
+    """Персональный разброс количеств действий на сутки.
+
+    Весь парк на одной ступени брал одинаковые channels/msgs/react/read —
+    идентичный почерк. Качаем каждую величину на ±1 (не ниже нуля, msgs не
+    выше плана, чтобы не ускорять выход в холодную рассылку), детерминированно
+    от номера и даты."""
+    rng = _warm_rng(account_id, day, "jit")
+    out = dict(plan)
+    for key in ("react", "read"):
+        base = plan.get(key, 0)
+        if base > 0:
+            out[key] = max(0, base + rng.choice((-1, 0, 0, 1)))
+    msgs = plan.get("msgs", 0)
+    if msgs > 0:
+        out["msgs"] = max(0, msgs + rng.choice((-1, 0, 0)))  # только вниз или ровно
+    return out
+
+
 # --------------------------------------------------------------------------- #
 #  ПОДДЕРЖИВАЮЩИЙ ПРОГРЕВ боевых (active) номеров                             #
 # --------------------------------------------------------------------------- #
@@ -250,57 +301,50 @@ async def _setup_profile(client, acc: dict, force: bool = False) -> list[str]:
                 print(f"  профиль: поставил имя «{full_name}»")
     except Exception as e:  # noqa: BLE001
         print(f"  [name] {e}")
-    # ник (@username): доверие-вызывающий вид — транслит имени + цифры номера
-    # («vasiliy928»), не спамный набор символов. Ставим только явным оформлением
-    # и только если ника ещё нет — не отбираем уже прижившийся у аккаунта.
+    # ник (@username): РАЗНЫЙ у каждого аккаунта и НЕ по шаблону «translit(имя)+цифры».
+    # Раньше все ники строились от имени (@vasiliy…), и 13 тёзок давали 13 однотипных
+    # ников — по этому Telegram и вычислил ферму 31.12. Теперь основа, разделитель и
+    # хвост расходятся по парку (make_varied_username), а повтор внутри парка исключаем
+    # по used_usernames_in_park. Ставим только явным оформлением и только если ника
+    # ещё нет ИЛИ он явно ботский/от продавца (не совпадает ни с именем, ни с фамилией).
     if force:
         try:
             me = await client.get_me()
-            from channels.ru_names import _name_only, make_username_base, translit
+            from channels.ru_names import (_name_only, _translit_initial,
+                                           make_varied_username,
+                                           used_usernames_in_park, translit)
             cur = (me.username or "").strip().lower()
-            # Имя БЕЗ цифр: ярлык «Василий5328» дал бы want='vasiliy5328', и тогда
-            # правильный ник @vasiliy328 не прошёл бы проверку «имя входит в ник».
             want = (translit(_name_only(full_name, "")) or "").lower() if full_name else ""
-            base = make_username_base(full_name, acc.get("phone"))
-            # Ставим/МЕНЯЕМ ник, если его нет ИЛИ он не отражает имя персоны (напр. ник
-            # от продавца «xk_9271» при имени «Василий»). Имя и ник должны совпадать.
-            #
-            # Мало проверить, что имя ВХОДИТ в ник: @vasiliy5328328 (задвоенные цифры
-            # от старой сборки) имя содержит, и такой ник чинить бы не стали. Поэтому
-            # ник, начинающийся с имени, но не равный нужному base, тоже переставляем —
-            # иначе ботский хвост остаётся навсегда.
-            # Уже прижившийся ник «имя + хвост номера» любой длины не трогаем.
-            num = "".join(c for c in (acc.get("phone") or "") if c.isdigit())
-            tail_ok = bool(want) and cur[len(want):].isdigit() and num.endswith(cur[len(want):])
-            stale = (bool(cur) and bool(want) and cur != base.lower()
-                     and cur.startswith(want) and not tail_ok)
-            if want and (not cur or want not in cur or stale):
+            surn = (translit((full_name or "").split()[-1]) or "").lower() \
+                if len((full_name or "").split()) > 1 else ""
+            ini = (_translit_initial(full_name) or "").lower()
+            # Ник уже «про этого человека» (содержит имя, фамилию или инициал+фамилию) —
+            # не трогаем, прижившийся ник менять незачем. Пустой или чужой — переставляем.
+            personal = bool(cur) and (
+                (want and want in cur) or (surn and surn in cur)
+                or (ini and surn and cur.startswith(ini) and surn in cur))
+            if full_name and not personal:
                 from telethon.tl.functions.account import CheckUsernameRequest, UpdateUsernameRequest
+                with database.get_conn() as conn:
+                    park_taken = used_usernames_in_park(conn)
+                # несколько НЕПОХОЖИХ кандидатов от одного зерна — перебираем, пока
+                # Telegram не подтвердит свободный; каждый уже уникален по парку
+                candidates: list[str] = []
+                seen: set[str] = set()
+                for _ in range(8):
+                    c = make_varied_username(full_name, acc.get("phone"), acc["id"], park_taken)
+                    if c and c.lower() not in seen:
+                        seen.add(c.lower())
+                        candidates.append(c)
                 candidate = None
-                # Запасные варианты — тоже ЦИФРЫ НОМЕРА, просто больше: «vasiliy328»
-                # занято → «vasiliy5328» → «vasiliy85328». Случайный хвост
-                # (@vasiliy32878) читается как сгенерированный ботом, а номер
-                # выглядит осмысленно — так живые люди и разбирают тёзок.
-                from channels.ru_names import _name_only, phone_digits
-                nm = translit(_name_only(full_name, "user")) or "user"
-                tail = [phone_digits(acc.get("phone"), n) for n in (6, 7, 8)]
-                variants = [base] + [nm + t for t in tail if t]
-                # хвост из random — последний рубеж, если и по номеру всё занято
-                variants += [base + str(random.randint(10, 99)),
-                             base + str(random.randint(100, 999))]
-                seen = set()
-                for cand in variants:
-                    cand = cand[:32]
-                    if cand in seen:
-                        continue
-                    seen.add(cand)
-                    if len(cand) < 5:      # минимум Telegram — 5 символов
+                for cand in candidates:
+                    if len(cand) < 5:
                         continue
                     try:
                         if await client(CheckUsernameRequest(username=cand)):
                             candidate = cand
                             break
-                    except Exception:  # noqa: BLE001 — занят/невалиден — пробуем следующий вариант
+                    except Exception:  # noqa: BLE001 — занят/невалиден — следующий вариант
                         continue
                 if candidate and candidate.lower() != cur:
                     await client(UpdateUsernameRequest(username=candidate))
@@ -808,7 +852,11 @@ async def _warm_one_body(client, acc, anchors, peers, ca_mix: bool = False,
         print(f"[skip #{acc['id']}] сессия не авторизована — перелогинь: python -m channels.account_login --id {acc['id']}")
         return
     stage = acc["warm_stage"] or 0
+    today = datetime.utcnow().strftime("%Y-%m-%d")
     plan = WARM_PLAN.get(min(stage, max(WARM_PLAN)), WARM_PLAN[max(WARM_PLAN)])
+    # ПРАВИЛО 4 (анти-ферма): у каждого номера свой разброс количеств на сутки,
+    # чтобы соседи на одной ступени не делали идентичный набор действий.
+    plan = _warm_jitter_plan(plan, acc["id"], today)
     # ОДНА СТУПЕНЬ — ОДИН ДЕНЬ. Планировщик заходит каждые warm_interval_min
     # (на сервере 6 ч), и раньше каждый заход поднимал ступень: 14 «дней» прогрева
     # проходились за 3,5 суток, после чего номер сразу писал незнакомцам и ловил
@@ -816,7 +864,11 @@ async def _warm_one_body(client, acc, anchors, peers, ca_mix: bool = False,
     # полный, со ступенью; остальные — «глянул ленту»: чтение и лайк, без вступлений,
     # переписки, стука и новой ступени. Частые короткие заходы — как у живого человека.
     last_day = str(acc.get("last_warm_at") or "")[:10]
-    full_day = stage == 0 or last_day != datetime.utcnow().strftime("%Y-%m-%d")
+    # Полный день = первый заход новой даты И личный «активный день» номера
+    # (ПРАВИЛО 4: ~3 дня из 4, свой календарь у каждого — лестница у пачки не
+    # идёт в ногу). Ступень 0 всегда полная: в первый заход оформляем профиль.
+    full_day = stage == 0 or (
+        last_day != today and _warm_active_day(acc["id"], today))
     if not full_day:
         plan = {"channels": 0, "msgs": 0, "react": min(1, plan.get("react", 0)),
                 "read": max(2, plan.get("read", 6) // 3)}

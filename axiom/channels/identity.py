@@ -20,7 +20,7 @@ import random
 from channels.avatar_gen import ensure_avatar
 from channels.onboard import _onboard_one
 from channels.profile_gen import generate_bio
-from channels.ru_names import make_label, sample_unique
+from channels.ru_names import make_label, sample_unique, used_names_in_park
 from db import database
 
 
@@ -52,7 +52,11 @@ async def run(ids: list[int], bio_style: str) -> None:
         await proxy_pool.heal(ids=ids, warming_only=False)
     except Exception as e:  # noqa: BLE001
         print(f"[identity] авто-лечение прокси пропущено: {e}")
-    names = sample_unique(len(ids))
+    # имена НЕ повторяются по всему живому парку (а не только внутри пачки) —
+    # иначе два аккаунта делят «Имя Фамилия» и попадают под бан за похожесть
+    with database.get_conn() as conn:
+        taken_names = used_names_in_park(conn)
+    names = sample_unique(len(ids), exclude=taken_names)
     ok = 0
     for i, (acc_id, name) in enumerate(zip(ids, names)):
         try:
